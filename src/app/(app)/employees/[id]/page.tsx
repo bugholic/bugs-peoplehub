@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { apiFetch, errorMessage, invalidateApiCache } from "@/lib/api-client";
-import { Alert, Avatar, Badge, Button, Card, CardTitle, Field, Select, Spinner } from "@/components/ui";
+import { Alert, Avatar, Badge, Button, Card, CardTitle, Field, Input, Select, Spinner } from "@/components/ui";
 import { BriefcaseIcon, CalendarIcon, ClockIcon, ChevronLeftIcon, MailIcon, PhoneIcon, PinIcon, UsersIcon } from "@/components/icons";
 import { formatDate } from "@/lib/dates";
 import { formatPhone } from "@/lib/phone";
@@ -38,6 +38,7 @@ export default function EmployeeDetailPage() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [me, setMe] = useState<{ employeeId: string; permissions: string[] } | null>(null);
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -51,6 +52,7 @@ export default function EmployeeDetailPage() {
         apiFetch<{ session: { employeeId: string; permissions: string[] }; organization: { bannerUrl: string | null } }>("/api/me"),
       ]);
       setEmployee(emp);
+      setEmail(emp.email);
       setPhone(emp.phone ?? "");
       setMe(meRes.session);
       setBannerUrl(meRes.organization.bannerUrl);
@@ -120,21 +122,27 @@ export default function EmployeeDetailPage() {
     }
   }
 
-  const [shifts, setShifts] = useState<{ id: string; name: string; startTime: string; endTime: string; isDefault: boolean }[] | null>(null);
+  const [lookups, setLookups] = useState<{
+    departments: Lookup[];
+    designations: Lookup[];
+    locations: Lookup[];
+    shifts: { id: string; name: string; startTime: string; endTime: string; isDefault: boolean }[];
+    managers: { id: string; name: string; empCode: string }[];
+  } | null>(null);
   useEffect(() => {
     if (!canEdit) return;
-    apiFetch<{ shifts: NonNullable<typeof shifts> }>("/api/lookups").then((r) => setShifts(r.shifts)).catch(() => {});
+    apiFetch<NonNullable<typeof lookups>>("/api/lookups").then(setLookups).catch(() => {});
   }, [canEdit]);
-  const defaultShift = shifts?.find((s) => s.isDefault);
+  const defaultShift = lookups?.shifts.find((s) => s.isDefault);
 
-  async function saveShift(shiftId: string) {
+  async function saveField(body: Record<string, string | null>, message: string) {
     setSaving(true);
     setError(null);
     setSuccess(null);
     try {
-      const updated = await apiFetch<Employee>(`/api/employees/${id}`, { method: "PATCH", body: JSON.stringify({ shiftId: shiftId || null }) });
-      setEmployee((e) => (e ? { ...e, shift: updated.shift } : e));
-      setSuccess("Shift updated. It applies from the next check-in.");
+      const updated = await apiFetch<Employee>(`/api/employees/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+      setEmployee(updated);
+      setSuccess(message);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -142,14 +150,18 @@ export default function EmployeeDetailPage() {
     }
   }
 
-  async function savePhone() {
+  async function saveContact() {
     setSaving(true);
     setError(null);
     setSuccess(null);
     try {
-      await apiFetch(`/api/employees/${id}`, { method: "PATCH", body: JSON.stringify({ phone: phone || null }) });
-      setSuccess("Phone number saved.");
-      await load();
+      const body: Record<string, string | null> = { phone: phone || null };
+      if (canEdit) body.email = email.trim();
+      const updated = await apiFetch<Employee>(`/api/employees/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+      setEmployee(updated);
+      setEmail(updated.email);
+      setPhone(updated.phone ?? "");
+      setSuccess("Contact details saved.");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -161,8 +173,8 @@ export default function EmployeeDetailPage() {
     if (!(await confirm({ title: `Deactivate ${employee?.firstName ?? "this employee"}?`, description: "They will no longer be able to sign in. Their records are kept.", confirmLabel: "Deactivate", destructive: true }))) return;
     setSaving(true);
     try {
-      await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
-      await load();
+      const updated = await apiFetch<Employee>(`/api/employees/${id}`, { method: "DELETE" });
+      setEmployee(updated);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -174,6 +186,7 @@ export default function EmployeeDetailPage() {
   if (!employee) return <Alert>{error ?? "This employee could not be found."}</Alert>;
 
   const fullName = `${employee.firstName} ${employee.lastName}`;
+  const contactDirty = phone !== (employee.phone ?? "") || (canEdit && email.trim() !== employee.email);
 
   return (
     <div>
@@ -241,23 +254,26 @@ export default function EmployeeDetailPage() {
           <CardTitle>Details</CardTitle>
           <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
             <Detail icon={<BriefcaseIcon size={17} />} label="Employee code" value={<span className="font-mono">{employee.empCode}</span>} />
-            <Detail icon={<MailIcon size={17} />} label="Email" value={<a href={`mailto:${employee.email}`} className="hover:text-accent-foreground">{employee.email}</a>} />
-            <Detail icon={<PhoneIcon size={17} />} label="Phone" value={employee.phone ? <a href={`tel:${employee.phone}`} className="hover:text-accent-foreground">{formatPhone(employee.phone)}</a> : "Not added"} />
-            <Detail icon={<PinIcon size={17} />} label="Location" value={employee.location?.name ?? "—"} />
+            {!(canEdit || isSelf) && (
+              <>
+                <Detail icon={<MailIcon size={17} />} label="Email" value={<a href={`mailto:${employee.email}`} className="hover:text-accent-foreground">{employee.email}</a>} />
+                <Detail icon={<PhoneIcon size={17} />} label="Phone" value={employee.phone ? <a href={`tel:${employee.phone}`} className="hover:text-accent-foreground">{formatPhone(employee.phone)}</a> : "Not added"} />
+              </>
+            )}
             <Detail
               icon={<ClockIcon size={17} />}
               label="Shift"
               value={
-                canEdit && shifts?.length ? (
+                canEdit && lookups?.shifts.length ? (
                   <Select
                     aria-label="Shift"
                     disabled={saving}
                     value={employee.shift?.id ?? ""}
-                    onChange={(e) => saveShift(e.target.value)}
+                    onChange={(e) => saveField({ shiftId: e.target.value || null }, "Shift updated. It applies from the next check-in.")}
                     className="mt-1 h-9 max-w-64"
                   >
                     <option value="">{defaultShift ? `Default (${defaultShift.name})` : "No shift"}</option>
-                    {shifts.map((s) => (
+                    {lookups.shifts.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} · {s.startTime}–{s.endTime}
                       </option>
@@ -271,10 +287,99 @@ export default function EmployeeDetailPage() {
               }
             />
             <Detail
+              icon={<BriefcaseIcon size={17} />}
+              label="Department"
+              value={
+                canEdit && lookups ? (
+                  <Select
+                    aria-label="Department"
+                    disabled={saving}
+                    value={employee.department?.id ?? ""}
+                    onChange={(e) => saveField({ departmentId: e.target.value || null }, "Department updated.")}
+                    className="mt-1 h-9 max-w-64"
+                  >
+                    <option value="">—</option>
+                    {lookups.departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  employee.department?.name ?? "—"
+                )
+              }
+            />
+            <Detail
+              icon={<BriefcaseIcon size={17} />}
+              label="Designation"
+              value={
+                canEdit && lookups ? (
+                  <Select
+                    aria-label="Designation"
+                    disabled={saving}
+                    value={employee.designation?.id ?? ""}
+                    onChange={(e) => saveField({ designationId: e.target.value || null }, "Designation updated.")}
+                    className="mt-1 h-9 max-w-64"
+                  >
+                    <option value="">—</option>
+                    {lookups.designations.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  employee.designation?.name ?? "No designation"
+                )
+              }
+            />
+            <Detail
+              icon={<PinIcon size={17} />}
+              label="Location"
+              value={
+                canEdit && lookups ? (
+                  <Select
+                    aria-label="Location"
+                    disabled={saving}
+                    value={employee.location?.id ?? ""}
+                    onChange={(e) => saveField({ locationId: e.target.value || null }, "Location updated.")}
+                    className="mt-1 h-9 max-w-64"
+                  >
+                    <option value="">—</option>
+                    {lookups.locations.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  employee.location?.name ?? "—"
+                )
+              }
+            />
+            <Detail
               icon={<UsersIcon size={17} />}
               label="Reports to"
               value={
-                employee.reportingManager ? (
+                canEdit && lookups ? (
+                  <Select
+                    aria-label="Reporting manager"
+                    disabled={saving}
+                    value={employee.reportingManager?.id ?? ""}
+                    onChange={(e) => saveField({ reportingManagerId: e.target.value || null }, "Reporting manager updated.")}
+                    className="mt-1 h-9 max-w-64"
+                  >
+                    <option value="">—</option>
+                    {lookups.managers
+                      .filter((m) => m.id !== employee.id)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.empCode})
+                        </option>
+                      ))}
+                  </Select>
+                ) : employee.reportingManager ? (
                   <Link href={`/employees/${employee.reportingManager.id}`} className="hover:text-accent-foreground">
                     {employee.reportingManager.firstName} {employee.reportingManager.lastName}
                   </Link>
@@ -291,11 +396,24 @@ export default function EmployeeDetailPage() {
         {(canEdit || isSelf) && (
           <Card className="self-start">
             <CardTitle>Contact</CardTitle>
-            <Field label="Phone">
-              <PhoneInput key={employee.phone ?? ""} value={phone} onChange={setPhone} />
-            </Field>
-            <Button className="mt-4 w-full" disabled={saving} onClick={savePhone}>
-              {saving ? "Saving…" : "Save phone"}
+            {canEdit ? (
+              <Field label="Email">
+                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </Field>
+            ) : (
+              <Field label="Email">
+                <a href={`mailto:${employee.email}`} className="text-sm font-medium hover:text-accent-foreground">
+                  {employee.email}
+                </a>
+              </Field>
+            )}
+            <div className="mt-4">
+              <Field label="Phone">
+                <PhoneInput key={employee.phone ?? ""} value={phone} onChange={setPhone} />
+              </Field>
+            </div>
+            <Button className="mt-4 w-full" disabled={saving || !contactDirty} onClick={saveContact}>
+              {saving ? "Saving…" : "Save changes"}
             </Button>
           </Card>
         )}

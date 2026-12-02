@@ -720,13 +720,32 @@ paths:
               type: object
               properties:
                 phone: { type: string, nullable: true }
+                email: { type: string, format: email, description: "Admins only (employees.edit); must be unique in the organization" }
+                firstName: { type: string, description: "Admins only" }
+                lastName: { type: string, description: "Admins only" }
+                joinDate: { type: string, format: date, description: "Admins only" }
+                departmentId: { type: string, nullable: true, description: "Admins only" }
+                designationId: { type: string, nullable: true, description: "Admins only" }
+                locationId: { type: string, nullable: true, description: "Admins only" }
+                reportingManagerId: { type: string, nullable: true, description: "Admins only; can't be the employee or anyone in their reporting line (400 REPORTING_CYCLE)" }
                 shiftId: { type: string, nullable: true, description: "Admins only (employees.edit); null = the organization default shift" }
+                status: { type: string, enum: [ACTIVE, INACTIVE], description: "Admins only" }
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EmployeeSummary" }
+        "400":
+          description: Unknown reference (INVALID_REFERENCE) or reporting cycle (REPORTING_CYCLE)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Email already used by another employee (EMAIL_TAKEN)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationError" }

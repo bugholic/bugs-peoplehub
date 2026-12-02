@@ -327,6 +327,30 @@ depends on who you are.
 
 ---
 
+## M15. Inline employee editing ⬜ (X2)
+
+**Web state.** On `/employees/[id]`, a holder of `employees.edit` now edits department, designation,
+location and reporting manager in place (a select per field in the Details card, saved on change, same as
+the shift picker) and the email in the Contact card next to the phone ("Save changes" is enabled only when
+something changed). Other viewers who aren't the employee see email and phone read-only in Details.
+
+**API.**
+- `PATCH /api/employees/{id}` (admin) accepts any of `email`, `departmentId`, `designationId`, `locationId`,
+  `reportingManagerId`, `shiftId` (null clears) and returns the full employee detail; use the response
+  instead of re-fetching. `DELETE` (deactivate) also returns the updated employee.
+- New errors: 400 `REPORTING_CYCLE` (manager is the employee or someone below them), 409 `EMAIL_TAKEN`
+  (another employee in the org has that email, case-insensitive).
+- `GET /api/lookups` already returns `departments`, `designations`, `locations`, `shifts`, `managers`
+  (`{ id, name, empCode }`, active employees only).
+
+**Build.** Employee detail (with `employees.edit`): pickers for those four fields + editable email; show
+the error message from the response on 400/409. Exclude the employee themself from the manager picker.
+
+**Web only.** Dashboard card + sidebar item "Download Android APK", shown when
+`NEXT_PUBLIC_ANDROID_APK_URL` is set (the APK is hosted externally). Nothing to port.
+
+---
+
 ## `lib/types.ts` checklist
 
 - [ ] `AuthSession`: `permissions: string[]`, `accessRole: Ref | null`
@@ -334,7 +358,7 @@ depends on who you are.
 - [ ] `AttendanceDay`: `lateMinutes`, `earlyExitMinutes`, `overtimeMinutes`, `autoClosed`, `edited`
 - [ ] Punch log: those three + `credit`, `autoClosed`
 - [ ] `AttendanceMonth.summary`: `lateDays`, `earlyExitDays`, `overtimeMinutes`
-- [ ] `Lookups`: `shifts`
+- [ ] `Lookups`: `shifts`, `departments`, `designations`, `locations`, `managers`
 - [ ] `EmployeeDetail`: `shift`
 - [ ] `LeaveBalance`: `paid`, `unlimited`, `annualGrant`, `carriedForward`
 - [ ] `LeaveRequest`: `groupId`
@@ -354,3 +378,4 @@ depends on who you are.
 | 2026-11-26 | T17 | M12 admin attendance edit + import; `attendance.edit`, `ATTENDANCE_EDITED`, `edited` |
 | 2026-11-26 | T18 | M13 return early / revoke leave; `/shorten`, `LEAVE_REVOKED` |
 | 2026-11-26 | T20+T21 | M14 extended profile + `employees.view_sensitive` / `edit_sensitive` |
+| 2026-12-02 | X2 | M15 inline employee editing (dept / designation / location / manager / email), `REPORTING_CYCLE`, `EMAIL_TAKEN` |
