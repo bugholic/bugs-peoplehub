@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, requirePermission, route, readJson, notFound, forbidden, can } from "@/lib/authz";
+import { badRequest, conflict } from "@/lib/errors";
 import { employeeUpdateSchema, selfUpdateSchema } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
 import { assertRefsInOrg } from "@/lib/refs";
@@ -32,7 +33,18 @@ const detail = {
   clerkUserId: true,
 } as const;
 
-export const GET = route<Ctx>(async (_req, { params }) => {
+/** Refuses a manager who is the employee or anywhere below them in the reporting line. */
+async function assertNoReportingCycle(employeeId: string, managerId: string) {
+  const seen = new Set<string>();
+  for (let cur: string | null = managerId; cur && !seen.has(cur); ) {
+    if (cur === employeeId) throw badRequest("An employee can't report to themselves or to someone who reports to them", "REPORTING_CYCLE");
+    seen.add(cur);
+    const row: { reportingManagerId: string | null } | null = await db.employee.findUnique({ where: { id: cur }, select: { reportingManagerId: true } });
+    cur = row?.reportingManagerId ?? null;
+  }
+}
+
+export const GET =route<Ctx>(async (_req, { params }) => {
   await requireSession();
   const { id } = await params;
   const employee = await db.employee.findUnique({ where: { id }, select: detail });
@@ -55,6 +67,13 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     : { ...selfUpdateSchema.parse(body), reportingManagerId: undefined, joinDate: undefined };
 
   await assertRefsInOrg({ ...rest, reportingManagerId });
+  if (reportingManagerId && reportingManagerId !== existing.reportingManagerId) {
+    await assertNoReportingCycle(id, reportingManagerId);
+  }
+  if (rest.email && rest.email.toLowerCase() !== existing.email.toLowerCase()) {
+    const taken = await db.employee.count({ where: { email: { equals: rest.email, mode: "insensitive" }, id: { not: id } } });
+    if (taken) throw conflict("Another employee already uses this email", "EMAIL_TAKEN");
+  }
   const employee = await db.employee.update({
     where: { id },
     data: {

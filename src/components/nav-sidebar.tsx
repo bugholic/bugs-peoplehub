@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { OrganizationSwitcher, useClerk } from "@clerk/nextjs";
-import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Shield, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Session } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { ANDROID_APK_URL } from "@/lib/mobile-app";
 import { Avatar } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-bell";
@@ -155,6 +156,18 @@ export function AppSidebar({ session }: { session: Session }) {
         <NavGroup label="Admin" links={admin} pathname={pathname} />
       </SidebarContent>
       <SidebarFooter>
+        {ANDROID_APK_URL && (
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="Download the mobile app">
+                <a href={ANDROID_APK_URL} target="_blank" rel="noopener noreferrer">
+                  <Smartphone />
+                  <span>Mobile app</span>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        )}
         <UserMenu session={session} />
       </SidebarFooter>
       <SidebarRail />

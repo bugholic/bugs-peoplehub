@@ -6,7 +6,8 @@ import { apiFetch, errorMessage } from "@/lib/api-client";
 import { Alert, Avatar, Button, Card, CardTitle, PageHeader, Spinner } from "@/components/ui";
 import { CheckIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "@/components/icons";
 import { displayTimeZone, formatDate, formatDuration, formatMinutes, formatTime, parseIsoDate, todayIso } from "@/lib/dates";
-import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
+import { ANDROID_APK_URL } from "@/lib/mobile-app";
+import { punch as punchWithLocation,punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
 
 type Me = { session: { name: string; permissions: string[] }; employee: { id: string } };
 type AttendanceDay = Omit<PunchLog, "remoteRequest"> & {
@@ -250,6 +251,20 @@ export default function DashboardPage() {
             </ul>
           )}
         </Card>
+
+        {ANDROID_APK_URL && (
+          <Card>
+            <CardTitle>Mobile app</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Install PeopleHub on Android to check in, apply for leave and approve on the go.
+            </p>
+            <Button asChild className="mt-4 w-full">
+              <a href={ANDROID_APK_URL} target="_blank" rel="noopener noreferrer">
+                Download Android APK
+              </a>
+            </Button>
+          </Card>
+        )}
       </div>
     </div>
   );
