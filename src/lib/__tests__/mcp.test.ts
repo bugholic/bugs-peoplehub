@@ -1,0 +1,286 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const ORG = "org_test_mcp";
+const OTHER_ORG = "org_test_mcp_other";
+
+// Clerk Backend API stand-in: memberships for resolveMcpSession, the org for ensureOrganization,
+// a user for provisioning, and memberships for GET /api/roles.
+const clerk = {
+  users: {
+    getOrganizationMembershipList: vi.fn(),
+    getUser: vi.fn(),
+  },
+  organizations: {
+    getOrganization: vi.fn(async () => ({ name: "Mcp Test Co" })),
+    getOrganizationMembershipList: vi.fn(async () => ({ data: [] })),
+  },
+};
+vi.mock("@clerk/nextjs/server", () => ({
+  // Outside runAsSession there is no signed-in request: everything must come from the bound session.
+  auth: async () => ({ userId: null, orgId: null }),
+  currentUser: async () => null,
+  clerkClient: async () => clerk,
+}));
+
+import type { McpServer } from "@modelcontextprotocol/server";
+import { db, dbUnscoped, runAsOrganization } from "../db";
+import { defaultPermissions } from "../permissions";
+import { parseIsoDate } from "../dates";
+import type { Session } from "../session";
+import { mcpResourceUrl } from "../mcp/config";
+import { McpSessionError, pickOrganization, resolveMcpSession, type OrgChoice } from "../mcp/session";
+import { registerPeopleHubTools, type ResolveContext } from "../mcp/server";
+import { MCP_TOOLS, type ToolContext } from "../mcp/tools";
+
+const acme: OrgChoice = { id: "org_a", name: "Acme", slug: "acme", role: "org:admin" };
+const globex: OrgChoice = { id: "org_b", name: "Globex", slug: null, role: "org:member" };
+
+describe("pickOrganization", () => {
+  it("uses the only organization when none is named", () => {
+    expect(pickOrganization([acme])).toBe(acme);
+  });
+  it("matches by id, slug or name, case-insensitively", () => {
+    expect(pickOrganization([acme, globex], "org_b")).toBe(globex);
+    expect(pickOrganization([acme, globex], "ACME")).toBe(acme);
+    expect(pickOrganization([acme, globex], " globex ")).toBe(globex);
+  });
+  it("asks which one when there are several, and names them", () => {
+    expect(() => pickOrganization([acme, globex])).toThrow(McpSessionError);
+    expect(() => pickOrganization([acme, globex])).toThrow(/Acme \(acme\), Globex/);
+  });
+  it("refuses an organization the user isn't in, and having none", () => {
+    expect(() => pickOrganization([acme], "Initech")).toThrow(/aren't a member/);
+    expect(() => pickOrganization([])).toThrow(/isn't in any organization/);
+  });
+});
+
+describe("mcpResourceUrl", () => {
+  it("lists localhost in development and every configured origin", () => {
+    expect(mcpResourceUrl({ NODE_ENV: "development" })).toEqual(["http://localhost:3000/api/mcp"]);
+    expect(mcpResourceUrl({ NODE_ENV: "production", APP_URL: "https://hr.acme.com/", VERCEL_URL: "peoplehub-git-x.vercel.app" })).toEqual([
+      "https://hr.acme.com/api/mcp",
+      "https://peoplehub-git-x.vercel.app/api/mcp",
+    ]);
+  });
+  it("is pinned by MCP_RESOURCE_URL", () => {
+    expect(mcpResourceUrl({ NODE_ENV: "production", MCP_RESOURCE_URL: "https://proxy.example/api/mcp" })).toBe("https://proxy.example/api/mcp");
+  });
+});
+
+// Needs a real Postgres (DATABASE_URL); skipped otherwise. Throwaway orgs, cleaned up after.
+describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the DB)", () => {
+  type Callback = (args: Record<string, unknown>, ctx: { http?: { authInfo?: unknown } }) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+  const callbacks = new Map<string, Callback>();
+  const fakeServer = {
+    registerTool: (name: string, _config: unknown, cb: Callback) => callbacks.set(name, cb),
+    registerPrompt: () => undefined,
+  } as unknown as McpServer;
+
+  let caller: Session;
+  const resolve: ResolveContext = async () => ({ session: caller, organization: { id: ORG, name: "Mcp Test Co", slug: null, role: "org:admin" }, organizations: [] }) satisfies ToolContext;
+  registerPeopleHubTools(fakeServer, resolve, () => "user_mcp");
+
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await callbacks.get(name)!(args, {});
+    const text = res.content[0].text;
+    let data: unknown = text;
+    try {
+      data = JSON.parse(text);
+    } catch {}
+    return { isError: !!res.isError, data: data as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+
+  let adminId: string;
+  const session = (role: Session["role"], employeeId = adminId): Session => ({
+    userId: "user_mcp",
+    organizationId: ORG,
+    employeeId,
+    role,
+    name: "Admin",
+    accessRole: null,
+    permissions: defaultPermissions(role),
+  });
+
+  async function cleanup() {
+    for (const org of [ORG, OTHER_ORG]) {
+      const where = { organizationId: org };
+      await dbUnscoped.holiday.deleteMany({ where });
+      await dbUnscoped.leaveBalance.deleteMany({ where });
+      await dbUnscoped.notification.deleteMany({ where });
+      await dbUnscoped.employee.updateMany({ where, data: { reportingManagerId: null } });
+      await dbUnscoped.employee.deleteMany({ where });
+      await dbUnscoped.department.deleteMany({ where });
+      await dbUnscoped.designation.deleteMany({ where });
+      await dbUnscoped.shift.deleteMany({ where });
+      await dbUnscoped.location.deleteMany({ where });
+      await dbUnscoped.accessRole.deleteMany({ where });
+      await dbUnscoped.leaveType.deleteMany({ where });
+      await dbUnscoped.organization.deleteMany({ where: { id: org } });
+    }
+  }
+
+  beforeAll(async () => {
+    await cleanup();
+    adminId = await runAsOrganization(ORG, async () =>
+      (
+        await db.employee.create({
+          data: { empCode: "M001", firstName: "Admin", lastName: "Mcp", email: "admin@mcp.test", joinDate: parseIsoDate("2024-01-01"), clerkUserId: "user_mcp" },
+        })
+      ).id,
+    );
+    caller = session("ADMIN");
+  });
+  afterAll(async () => {
+    await cleanup();
+    await dbUnscoped.$disconnect();
+  });
+
+  it("registers every tool", () => {
+    expect([...callbacks.keys()].sort()).toEqual(MCP_TOOLS.map((t) => t.name).sort());
+  });
+
+  it("get_company_setup reports an empty organization's gaps and the caller's rights", async () => {
+    const { isError, data } = await call("get_company_setup");
+    expect(isError).toBe(false);
+    expect(data.organization.settings.name).toBe("Mcp Test Co");
+    expect(data.you.canChange.roles).toBe(true);
+    expect(data.employeeCount).toBe(1);
+    expect(data.stillToDo.join(" ")).toMatch(/locations[^]*shifts[^]*departments[^]*designations[^]*holidays[^]*add_employees/);
+  });
+
+  it("creates the basics through the API and skips duplicates on a re-run", async () => {
+    expect((await call("update_organization_settings", { timeZone: "Asia/Kolkata", weekOff: "0,6" })).data.weekOff).toBe("0,6");
+
+    const first = await call("add_departments", { names: ["Engineering", "People Ops"] });
+    expect(first.data.summary).toBe("2 created, 0 skipped, 0 failed");
+    const again = await call("add_departments", { names: ["engineering", "Sales"] });
+    expect(again.data.summary).toBe("1 created, 1 skipped, 0 failed");
+
+    await call("add_designations", { names: ["Engineer", "Engineering Manager"] });
+    const loc = await call("create_location", { name: "Pune HQ", latitude: 18.52, longitude: 73.85 });
+    expect(loc.isError).toBe(false);
+    const shift = await call("create_shift", { name: "General", startTime: "09:30", endTime: "18:30", isDefault: true });
+    expect(shift.data.isDefault).toBe(true);
+
+    const holidays = await call("add_holidays", {
+      holidays: [
+        { date: "2026-01-26", name: "Republic Day" },
+        { date: "2026-09-14", name: "Ganesh Chaturthi", location: "pune hq" },
+      ],
+    });
+    expect(holidays.data.summary).toBe("2 created, 0 skipped, 0 failed");
+    expect((await call("add_holidays", { holidays: [{ date: "2026-01-26", name: "republic day" }] })).data.summary).toBe("0 created, 1 skipped, 0 failed");
+  });
+
+  it("validation errors come back as readable failures, not exceptions", async () => {
+    const bad = await call("create_shift", { name: "Night", startTime: "25:00", endTime: "06:00" });
+    expect(bad.isError).toBe(true);
+    expect(bad.data).toMatch(/startTime: Must be a time in HH:mm format/);
+  });
+
+  it("add_employees resolves names and managers in order, and reports per-person problems", async () => {
+    const res = await call("add_employees", {
+      employees: [
+        { firstName: "Mira", lastName: "Lead", email: "mira@mcp.test", joinDate: "2025-04-01", department: "engineering", designation: "Engineering Manager", location: "Pune HQ" },
+        { firstName: "Ravi", lastName: "Dev", email: "ravi@mcp.test", joinDate: "2025-05-01", department: "Engineering", designation: "Engineer", reportingManager: "MIRA@mcp.test", shift: "General" },
+        { firstName: "Typo", lastName: "Dept", email: "typo@mcp.test", joinDate: "2025-05-01", department: "Engneering" },
+        { firstName: "Admin", lastName: "Again", email: "admin@mcp.test", joinDate: "2025-05-01" },
+      ],
+    });
+    expect(res.data.summary).toBe("2 created, 1 skipped, 1 failed");
+    expect(res.data.failed[0]).toMatchObject({ item: "typo@mcp.test" });
+    expect(res.data.failed[0].error).toMatch(/No department named "Engneering".*Engineering/);
+
+    const ravi = await runAsOrganization(ORG, () =>
+      db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" }, include: { reportingManager: true, department: true, shift: true } }),
+    );
+    expect(ravi.reportingManager?.email).toBe("mira@mcp.test");
+    expect(ravi.department?.name).toBe("Engineering");
+    expect(ravi.shift?.name).toBe("General");
+  });
+
+  it("update_employee finds people by email and changes references by name", async () => {
+    const res = await call("update_employee", { employee: "ravi@mcp.test", designation: "Engineering Manager", reportingManager: null });
+    expect(res.isError).toBe(false);
+    const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" }, include: { designation: true } }));
+    expect(ravi.designation?.name).toBe("Engineering Manager");
+    expect(ravi.reportingManagerId).toBeNull();
+  });
+
+  it("access roles: create from permission keys and assign by name", async () => {
+    const role = await call("create_access_role", { name: "HR", permissions: ["employees.view_all", "employees.create", "holidays.manage"] });
+    expect(role.isError).toBe(false);
+    expect((await call("create_access_role", { name: "Bad", permissions: ["employees.fly"] })).data).toMatch(/Unknown permission/);
+    expect((await call("assign_access_role", { employee: "mira@mcp.test", role: "hr" })).isError).toBe(false);
+    const mira = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "mira@mcp.test" } }));
+    expect(mira.accessRoleId).toBe(role.data.id);
+  });
+
+  it("acts with the caller's own permissions: a plain employee is refused", async () => {
+    caller = session("EMPLOYEE");
+    try {
+      const depts = await call("add_departments", { names: ["Shadow IT"] });
+      expect(depts.data.summary).toBe("0 created, 0 skipped, 1 failed");
+      expect((await call("add_employees", { employees: [{ firstName: "X", lastName: "Y", email: "x@mcp.test", joinDate: "2025-01-01" }] })).isError).toBe(true);
+      expect((await call("create_access_role", { name: "Mine", permissions: [] })).isError).toBe(true);
+      const setup = await call("get_company_setup");
+      expect(setup.data.you.canChange.addEmployees).toBe(false);
+      expect(setup.data.roles).toBeUndefined();
+    } finally {
+      caller = session("ADMIN");
+    }
+    expect(await runAsOrganization(ORG, () => db.department.count({ where: { name: "Shadow IT" } }))).toBe(0);
+  });
+
+  it("stays inside the caller's organization", async () => {
+    const otherDept = await runAsOrganization(OTHER_ORG, () => db.department.create({ data: { name: "Elsewhere" } }));
+    const res = await call("delete_department", { id: otherDept.id });
+    expect(res.isError).toBe(true);
+    expect(res.data).toMatch(/not found/i);
+    expect(await runAsOrganization(OTHER_ORG, () => db.department.count())).toBe(1);
+  });
+
+  describe("resolveMcpSession", () => {
+    it("builds the session from the Clerk membership and the linked employee", async () => {
+      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
+        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:admin" }],
+      });
+      const { session: s, organization } = await resolveMcpSession("user_mcp");
+      expect(organization.id).toBe(ORG);
+      expect(s).toMatchObject({ organizationId: ORG, employeeId: adminId, role: "ADMIN" });
+    });
+
+    it("links a directory record by verified email on first use", async () => {
+      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
+        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:member" }],
+      });
+      clerk.users.getUser.mockResolvedValueOnce({
+        id: "user_ravi",
+        firstName: "Ravi",
+        lastName: "Dev",
+        primaryEmailAddressId: "e1",
+        emailAddresses: [{ id: "e1", emailAddress: "Ravi@mcp.test", verification: { status: "verified" } }],
+      });
+      const { session: s } = await resolveMcpSession("user_ravi");
+      expect(s.role).toBe("EMPLOYEE");
+      const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
+      expect(s.employeeId).toBe(ravi.id);
+      expect(ravi.clerkUserId).toBe("user_ravi");
+    });
+
+    it("needs the organization named when the user has several", async () => {
+      clerk.users.getOrganizationMembershipList.mockResolvedValue({
+        data: [
+          { organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:admin" },
+          { organization: { id: OTHER_ORG, name: "Other Co", slug: null }, role: "org:member" },
+        ],
+      });
+      await expect(resolveMcpSession("user_mcp")).rejects.toThrow(/2 organizations/);
+      expect((await resolveMcpSession("user_mcp", "mcp")).session.employeeId).toBe(adminId);
+      // No employee in the other org and Clerk has no verified email for them: a clear error, not a crash.
+      clerk.users.getUser.mockResolvedValueOnce({ id: "user_mcp", primaryEmailAddressId: null, emailAddresses: [] });
+      await expect(resolveMcpSession("user_mcp", "Other Co")).rejects.toThrow(/active employee profile in Other Co/);
+      clerk.users.getOrganizationMembershipList.mockReset();
+    });
+  });
+});

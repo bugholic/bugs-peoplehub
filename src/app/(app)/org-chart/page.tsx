@@ -44,6 +44,7 @@ const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.15];
 export default function OrgChartPage() {
   const [tree, setTree] = useState<Tree[] | null>(null);
   const [total, setTotal] = useState(0);
+  const [scope, setScope] = useState<"organization" | "team">("organization");
   const [meId, setMeId] = useState<string | undefined>();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState(3); // index into ZOOM_STEPS (100%)
@@ -53,7 +54,7 @@ export default function OrgChartPage() {
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   useEffect(() => {
-    Promise.all([apiFetch<{ nodes: Node[] }>("/api/org-chart"), apiFetch<{ session: { employeeId: string } }>("/api/me")])
+    Promise.all([apiFetch<{ nodes: Node[]; scope: "organization" | "team" }>("/api/org-chart"), apiFetch<{ session: { employeeId: string } }>("/api/me")])
       .then(([chart, me]) => {
         const roots = buildTree(chart.nodes);
         const { parents, managersAbove, depthOf } = walk(roots, me.session.employeeId);
@@ -63,6 +64,7 @@ export default function OrgChartPage() {
         setMeId(me.session.employeeId);
         setTree(roots);
         setTotal(chart.nodes.length);
+        setScope(chart.scope);
       })
       .catch((err) => setError(errorMessage(err)));
   }, []);
@@ -119,7 +121,16 @@ export default function OrgChartPage() {
 
   return (
     <div>
-      <PageHeader title="Org chart" description={tree ? `Who reports to whom, across ${total} people` : undefined} />
+      <PageHeader
+        title="Org chart"
+        description={
+          !tree
+            ? undefined
+            : scope === "team"
+              ? "Your reporting manager and the people who report directly to you"
+              : `Who reports to whom, across ${total} people`
+        }
+      />
       {error && <Alert>{error}</Alert>}
       {!tree ? (
         !error && <Spinner />

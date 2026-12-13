@@ -18,6 +18,7 @@ export const PERMISSION_GROUPS = [
     id: "employees",
     label: "Employees",
     permissions: [
+      { key: "employees.view_all", label: "View the whole organization", description: "See everyone in the directory and the full org chart. Without it (or another organization-wide permission) people see only themselves, their reporting manager and their direct reports." },
       { key: "employees.view_inactive", label: "View deactivated employees", description: "Include inactive people when browsing the directory." },
       { key: "employees.create", label: "Add employees", description: "Create new employee records." },
       { key: "employees.edit", label: "Edit employee profiles", description: "Change anyone's details, department, manager, location and photo." },
@@ -73,7 +74,7 @@ export const sanitizePermissions = (keys: readonly string[]): Permission[] => [.
 
 /** Things every member can do regardless of role (employee self-service). Shown in the role editor for clarity. */
 export const SELF_SERVICE = [
-  "View the employee directory and org chart",
+  "See their reporting manager and direct reports in the directory and org chart (one level only)",
   "Edit their own phone number and photo",
   "Apply for and cancel their own leave",
   "Check in / out and request attendance regularization",
@@ -95,6 +96,7 @@ export const ROLE_PRESETS: RolePreset[] = [
     label: "HR",
     description: "Runs people operations across the organization",
     permissions: [
+      "employees.view_all",
       "employees.view_inactive",
       "employees.create",
       "employees.edit",

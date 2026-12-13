@@ -32,6 +32,15 @@ type Employee = {
   hasLogin: boolean;
 };
 
+type DetailsDraft = { shiftId: string; departmentId: string; designationId: string; locationId: string; reportingManagerId: string };
+
+const detailsOf = (e: Employee): DetailsDraft => ({
+  shiftId: e.shift?.id ?? "",
+  departmentId: e.department?.id ?? "",
+  designationId: e.designation?.id ?? "",
+  locationId: e.location?.id ?? "",
+  reportingManagerId: e.reportingManager?.id ?? "",
+});
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -135,20 +144,48 @@ export default function EmployeeDetailPage() {
   }, [canEdit]);
   const defaultShift = lookups?.shifts.find((s) => s.isDefault);
 
-  async function saveField(body: Record<string, string | null>, message: string) {
+  // Details card: read-only until "Edit"; selects write to a local draft and nothing is
+  // persisted until "Save" sends one PATCH with only the changed refs.
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [detailsDraft, setDetailsDraft] = useState<DetailsDraft | null>(null);
+
+  function startEditDetails() {
+    if (!employee) return;
+    setDetailsDraft(detailsOf(employee));
+    setError(null);
+    setSuccess(null);
+    setEditingDetails(true);
+  }
+
+  function cancelEditDetails() {
+    setEditingDetails(false);
+    setDetailsDraft(null);
+  }
+
+  async function saveDetails() {
+    if (!employee || !detailsDraft) return;
+    const before = detailsOf(employee);
+    const body: Record<string, string | null> = {};
+    for (const k of Object.keys(detailsDraft) as (keyof DetailsDraft)[]) {
+      if (detailsDraft[k] !== before[k]) body[k] = detailsDraft[k] || null;
+    }
+    if (Object.keys(body).length === 0) return cancelEditDetails();
     setSaving(true);
     setError(null);
     setSuccess(null);
     try {
       const updated = await apiFetch<Employee>(`/api/employees/${id}`, { method: "PATCH", body: JSON.stringify(body) });
       setEmployee(updated);
-      setSuccess(message);
+      setSuccess("shiftId" in body ? "Details saved. The shift change applies from the next check-in." : "Details saved.");
+      cancelEditDetails();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
   }
+
+  const setDetail = (k: keyof DetailsDraft, v: string) => setDetailsDraft((d) => (d ? { ...d, [k]: v } : d));
 
   async function saveContact() {
     setSaving(true);
@@ -251,7 +288,28 @@ export default function EmployeeDetailPage() {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardTitle>Details</CardTitle>
+          <CardTitle
+            action={
+              canEdit &&
+              lookups &&
+              (editingDetails ? (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="ghost" disabled={saving} onClick={cancelEditDetails}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" disabled={saving} onClick={saveDetails}>
+                    {saving ? "Saving…" : "Save"}
+                  </Button>
+                </div>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={startEditDetails}>
+                  Edit
+                </Button>
+              ))
+            }
+          >
+            Details
+          </CardTitle>
           <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
             <Detail icon={<BriefcaseIcon size={17} />} label="Employee code" value={<span className="font-mono">{employee.empCode}</span>} />
             {!(canEdit || isSelf) && (
@@ -264,14 +322,8 @@ export default function EmployeeDetailPage() {
               icon={<ClockIcon size={17} />}
               label="Shift"
               value={
-                canEdit && lookups?.shifts.length ? (
-                  <Select
-                    aria-label="Shift"
-                    disabled={saving}
-                    value={employee.shift?.id ?? ""}
-                    onChange={(e) => saveField({ shiftId: e.target.value || null }, "Shift updated. It applies from the next check-in.")}
-                    className="mt-1 h-9 max-w-64"
-                  >
+                editingDetails && detailsDraft && lookups ? (
+                  <Select aria-label="Shift" disabled={saving} value={detailsDraft.shiftId} onChange={(e) => setDetail("shiftId", e.target.value)} className="mt-1 h-9 max-w-64">
                     <option value="">{defaultShift ? `Default (${defaultShift.name})` : "No shift"}</option>
                     {lookups.shifts.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -290,14 +342,8 @@ export default function EmployeeDetailPage() {
               icon={<BriefcaseIcon size={17} />}
               label="Department"
               value={
-                canEdit && lookups ? (
-                  <Select
-                    aria-label="Department"
-                    disabled={saving}
-                    value={employee.department?.id ?? ""}
-                    onChange={(e) => saveField({ departmentId: e.target.value || null }, "Department updated.")}
-                    className="mt-1 h-9 max-w-64"
-                  >
+                editingDetails && detailsDraft && lookups ? (
+                  <Select aria-label="Department" disabled={saving} value={detailsDraft.departmentId} onChange={(e) => setDetail("departmentId", e.target.value)} className="mt-1 h-9 max-w-64">
                     <option value="">—</option>
                     {lookups.departments.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -314,14 +360,8 @@ export default function EmployeeDetailPage() {
               icon={<BriefcaseIcon size={17} />}
               label="Designation"
               value={
-                canEdit && lookups ? (
-                  <Select
-                    aria-label="Designation"
-                    disabled={saving}
-                    value={employee.designation?.id ?? ""}
-                    onChange={(e) => saveField({ designationId: e.target.value || null }, "Designation updated.")}
-                    className="mt-1 h-9 max-w-64"
-                  >
+                editingDetails && detailsDraft && lookups ? (
+                  <Select aria-label="Designation" disabled={saving} value={detailsDraft.designationId} onChange={(e) => setDetail("designationId", e.target.value)} className="mt-1 h-9 max-w-64">
                     <option value="">—</option>
                     {lookups.designations.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -338,14 +378,8 @@ export default function EmployeeDetailPage() {
               icon={<PinIcon size={17} />}
               label="Location"
               value={
-                canEdit && lookups ? (
-                  <Select
-                    aria-label="Location"
-                    disabled={saving}
-                    value={employee.location?.id ?? ""}
-                    onChange={(e) => saveField({ locationId: e.target.value || null }, "Location updated.")}
-                    className="mt-1 h-9 max-w-64"
-                  >
+                editingDetails && detailsDraft && lookups ? (
+                  <Select aria-label="Location" disabled={saving} value={detailsDraft.locationId} onChange={(e) => setDetail("locationId", e.target.value)} className="mt-1 h-9 max-w-64">
                     <option value="">—</option>
                     {lookups.locations.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -362,12 +396,12 @@ export default function EmployeeDetailPage() {
               icon={<UsersIcon size={17} />}
               label="Reports to"
               value={
-                canEdit && lookups ? (
+                editingDetails && detailsDraft && lookups ? (
                   <Select
                     aria-label="Reporting manager"
                     disabled={saving}
-                    value={employee.reportingManager?.id ?? ""}
-                    onChange={(e) => saveField({ reportingManagerId: e.target.value || null }, "Reporting manager updated.")}
+                    value={detailsDraft.reportingManagerId}
+                    onChange={(e) => setDetail("reportingManagerId", e.target.value)}
                     className="mt-1 h-9 max-w-64"
                   >
                     <option value="">—</option>

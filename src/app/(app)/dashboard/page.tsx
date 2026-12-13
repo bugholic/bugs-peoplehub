@@ -7,9 +7,12 @@ import { Alert, Avatar, Button, Card, CardTitle, PageHeader, Spinner } from "@/c
 import { CheckIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "@/components/icons";
 import { displayTimeZone, formatDate, formatDuration, formatMinutes, formatTime, parseIsoDate, todayIso } from "@/lib/dates";
 import { ANDROID_APK_URL } from "@/lib/mobile-app";
-import { punch as punchWithLocation,punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
+import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
+import { CalendarIcon } from "@/components/icons";
+import { ProfileCard, type MeEmployee } from "./profile-card";
+import { CalendarCard, useCalendarFeed } from "./calendar-card";
 
-type Me = { session: { name: string; permissions: string[] }; employee: { id: string } };
+type Me = { session: { name: string; permissions: string[] }; employee: MeEmployee | null };
 type AttendanceDay = Omit<PunchLog, "remoteRequest"> & {
   status: string;
   remoteStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
@@ -44,6 +47,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const calendar = useCalendarFeed();
 
   const load = useCallback(async () => {
     setError(null);
@@ -72,7 +76,7 @@ export default function DashboardPage() {
       setPendingLeave(leaveReqs.items);
       setPendingReg(regReqs.items);
       // HR can't decide their own remote day, so keep it out of their queue.
-      setPendingRemote(remoteReqs.items.filter((r) => r.employee.id !== meRes.employee.id));
+      setPendingRemote(remoteReqs.items.filter((r) => r.employee.id !== meRes.employee?.id));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -84,6 +88,20 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+
+  // The profile card (reporting manager, photo, direct reports) was read once on mount, so a change made
+  // elsewhere (another tab, the mobile app, HR) never showed while this page stayed open. Re-read it,
+  // bypassing the GET cache, whenever the tab comes back into view.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      apiFetch<Me>("/api/me", { cache: "no-store" })
+        .then(setMe)
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   async function punch(action: PunchAction) {
     setBusy(action);
@@ -138,6 +156,15 @@ export default function DashboardPage() {
   if (loading) return <Spinner />;
 
   const pendingCount = pendingLeave.length + pendingReg.length + pendingRemote.length;
+  const calendarShown = !!calendar.feed && calendar.feed.status !== "declined";
+
+  async function showCalendar() {
+    try {
+      calendar.setFeed(await apiFetch("/api/calendar/preference", { method: "PUT", body: JSON.stringify({ enabled: true }) }));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   return (
     <div>
@@ -145,6 +172,20 @@ export default function DashboardPage() {
       {error && <div className="mb-5"><Alert>{error}</Alert></div>}
 
       <div className="grid gap-5 lg:grid-cols-3">
+        {me?.employee && (
+          <ProfileCard
+            employee={me.employee}
+            action={
+              calendar.feed?.status === "declined" ? (
+                <Button variant="ghost" size="sm" onClick={showCalendar} className="sm:ml-2">
+                  <CalendarIcon size={14} />
+                  Show my calendar
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+
         <TodayCard today={today} busy={busy} notice={notice} onPunch={punch} />
 
         <Card>
@@ -177,7 +218,7 @@ export default function DashboardPage() {
         </Card>
 
         {pendingCount > 0 && (
-          <Card className="lg:col-span-2">
+          <Card className="lg:col-span-3">
             <CardTitle
               action={
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
@@ -227,12 +268,14 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        <Card className={pendingCount > 0 ? "" : "lg:col-span-3"}>
+        <CalendarCard calendar={calendar} className="lg:col-span-2" />
+
+        <Card className={calendarShown ? "" : "lg:col-span-3"}>
           <CardTitle>Upcoming holidays</CardTitle>
           {holidays.length === 0 ? (
             <p className="text-sm text-muted-foreground">No more holidays this year.</p>
           ) : (
-            <ul className={pendingCount > 0 ? "space-y-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-5"}>
+            <ul className={calendarShown ? "space-y-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-5"}>
               {holidays.map((h) => {
                 const d = parseIsoDate(h.date);
                 return (

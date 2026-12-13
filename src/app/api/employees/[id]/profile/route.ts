@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readJson, requireSession, route, forbidden } from "@/lib/authz";
 import { employeeProfileSchema } from "@/lib/validators";
 import { accessFor, getProfile, updateProfile } from "@/lib/employee-profile";
+import { assertCanSeeEmployee } from "@/lib/visibility";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,6 +15,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = route<Ctx>(async (_req, { params }) => {
   const session = await requireSession();
   const { id } = await params;
+  await assertCanSeeEmployee(session, id);
   const access = await accessFor(session, id);
   if (!Object.values(access.view).some(Boolean)) throw forbidden();
   return NextResponse.json(await getProfile(id, access));

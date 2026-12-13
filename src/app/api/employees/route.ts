@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { requireSession, requirePermission, route, readJson, can } from "@/lib/authz";
+import { requireSession, requirePermission, route, readJson, can, conflict } from "@/lib/authz";
 import { assertRefsInOrg } from "@/lib/refs";
 import { nextEmpCode } from "@/lib/org";
 import { employeeCreateSchema, employeeListQuery, parseQuery } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
+import { visibilityFor, visibleManager, visibleWhere } from "@/lib/visibility";
 
 function serialize<T extends { joinDate: Date }>(e: T) {
   return { ...e, joinDate: toIsoDate(e.joinDate) };
@@ -32,7 +33,10 @@ export const GET = route(async (req) => {
   const q = parseQuery(employeeListQuery, req);
   const status = q.status === "ALL" ? undefined : can(session, "employees.view_inactive") ? q.status : "ACTIVE";
 
+  // L1 visibility: without an org-wide permission only self, manager and direct reports.
+  const visibility = await visibilityFor(session);
   const where: Prisma.EmployeeWhereInput = {
+    ...visibleWhere(visibility),
     status,
     departmentId: q.departmentId,
     locationId: q.locationId,
@@ -59,7 +63,12 @@ export const GET = route(async (req) => {
     }),
   ]);
 
-  return NextResponse.json({ items: items.map(serialize), total, page: q.page, pageSize: q.pageSize });
+  return NextResponse.json({
+    items: items.map((e) => serialize({ ...e, reportingManagerId: visibleManager(visibility, e.reportingManagerId) })),
+    total,
+    page: q.page,
+    pageSize: q.pageSize,
+  });
 });
 
 export const POST = route(async (req) => {
@@ -67,6 +76,10 @@ export const POST = route(async (req) => {
   const body = employeeCreateSchema.parse(await readJson(req));
 
   await assertRefsInOrg(body);
+  // Same rule as PATCH; without it the (organizationId, email) unique index surfaced as a 500.
+  if (await db.employee.count({ where: { email: { equals: body.email, mode: "insensitive" } } })) {
+    throw conflict("Another employee already uses this email", "EMAIL_TAKEN");
+  }
 
   // A directory record with no login yet: the person is linked to it by verified email
   // when they join the organization (see provisionEmployee). Invite them from Organization -> Members.

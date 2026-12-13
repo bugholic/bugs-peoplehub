@@ -10,10 +10,11 @@ import type { Role } from "./session";
  *
  * A request's `approverId` is the person it's waiting on; null means the HR queue
  * (everyone holding `<module>.approve_all`). It's resolved from the *current* reporting
- * line: the applicant's manager, or the first person above them who is active, has
- * signed up and holds approve rights for the module. It's re-resolved when the reporting
- * line changes or the approver is deactivated, and moved one level up (finally to HR)
- * when a request sits undecided for too long.
+ * line: the applicant's direct (L1) manager when they're active, signed up and hold
+ * approve rights for the module, else the HR queue. Requests never go to a skip-level
+ * manager: visibility is one level only (src/lib/visibility.ts), so E1 never sees the
+ * requests of E3 who reports to E2. It's re-resolved when the reporting line changes or
+ * the approver is deactivated, and moved to HR when a request sits undecided too long.
  */
 
 export type ApprovalModule = "leave" | "attendance";
@@ -52,29 +53,20 @@ function roleLookup() {
   return async () => (roles ??= currentOrganizationId().then(clerkRolesByUser));
 }
 
-const MAX_DEPTH = 15;
-
 /**
- * Walks up the reporting line from `startId` and returns the first eligible approver
- * that isn't the applicant, or null (HR queue). Cycle-safe.
+ * The applicant's direct manager when they can decide `module` requests, else null (HR
+ * queue). Deliberately one level only: no walking up the reporting line.
  */
-async function walkUp(startId: string | null, applicantId: string, module: ApprovalModule, roles: () => Promise<Map<string, Role>>) {
-  const seen = new Set<string>([applicantId]);
-  let id = startId;
-  for (let depth = 0; id && depth < MAX_DEPTH && !seen.has(id); depth++) {
-    seen.add(id);
-    const c = await db.employee.findUnique({ where: { id }, select: candidateSelect });
-    if (!c) return null;
-    if (canApproveFor(c, module, await roles())) return c.id;
-    id = c.reportingManagerId;
-  }
-  return null;
+async function directApprover(managerId: string | null, applicantId: string, module: ApprovalModule, roles: () => Promise<Map<string, Role>>) {
+  if (!managerId || managerId === applicantId) return null;
+  const c = await db.employee.findUnique({ where: { id: managerId }, select: candidateSelect });
+  return c && canApproveFor(c, module, await roles()) ? c.id : null;
 }
 
 /** Approver for a new request from `applicantId`. */
 export async function resolveApprover(applicantId: string, module: ApprovalModule, roles = roleLookup()): Promise<string | null> {
   const applicant = await db.employee.findUnique({ where: { id: applicantId }, select: { reportingManagerId: true } });
-  return walkUp(applicant?.reportingManagerId ?? null, applicantId, module, roles);
+  return directApprover(applicant?.reportingManagerId ?? null, applicantId, module, roles);
 }
 
 // ---------- Moving pending requests ----------
@@ -177,8 +169,8 @@ export function escalationDays(): number {
 /**
  * For the current organization (call inside runAsOrganization from a job):
  *  1. repairs requests waiting on someone who has since been deactivated;
- *  2. moves requests undecided by their approver for `days` one level up the reporting
- *     line (or to the HR queue), restarting the clock.
+ *  2. moves requests undecided by their approver for `days` to the HR queue (never to a
+ *     skip-level manager, who must not see them), restarting the clock.
  * Returns counts of each.
  */
 export async function escalateStaleApprovals(now = new Date(), days = escalationDays()) {
@@ -194,21 +186,18 @@ export async function escalateStaleApprovals(now = new Date(), days = escalation
 
   const cutoff = new Date(now.getTime() - days * 86_400_000);
   const stale = { status: "PENDING" as const, approverId: { not: null }, approverAssignedAt: { lte: cutoff } };
-  const approverSelect = { approver: { select: { reportingManagerId: true } } } as const;
   const [leave, regs] = await Promise.all([
-    db.leaveRequest.findMany({ where: stale, include: { ...pendingInclude, ...approverSelect, leaveType: { select: { name: true } } } }),
-    db.regularizationRequest.findMany({ where: stale, include: { ...pendingInclude, ...approverSelect } }),
+    db.leaveRequest.findMany({ where: stale, include: { ...pendingInclude, leaveType: { select: { name: true } } } }),
+    db.regularizationRequest.findMany({ where: stale, include: pendingInclude }),
   ]);
 
-  const roles = roleLookup();
+  const to = null; // HR queue
   const moves: Moved[] = [];
   for (const r of leave) {
-    const to = await walkUp(r.approver?.reportingManagerId ?? null, r.employeeId, "leave", roles);
     await db.leaveRequest.update({ where: { id: r.id }, data: { approverId: to, approverAssignedAt: now } });
     moves.push({ kind: "leave", requestId: r.id, applicant: r.employeeId, to, summary: leaveSummary(r), group: r.groupId });
   }
   for (const r of regs) {
-    const to = await walkUp(r.approver?.reportingManagerId ?? null, r.employeeId, "attendance", roles);
     await db.regularizationRequest.update({ where: { id: r.id }, data: { approverId: to, approverAssignedAt: now } });
     moves.push({
       kind: "regularization",

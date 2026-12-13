@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
-import { auth } from "@clerk/nextjs/server";
+import { auth, type User } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { db } from "./db";
+import { db, runAsOrganization } from "./db";
 import { ApiError, badRequest, forbidden, unauthorized } from "./errors";
 import { provisionEmployee } from "./provision";
 import { roleFromOrgRole, type Role, type Session } from "./session";
@@ -18,19 +19,20 @@ type Resolved =
   | { status: "ok"; session: Session };
 
 /**
- * Clerk proves who the person is and which organization is active (and their org
- * role); our DB holds that organization's Employee record. Memoised per request.
- * The employee lookup is DB-only after the first visit; Clerk's API is called
- * only to provision a new member (see provisionEmployee).
+ * The Session for Clerk user `userId` in organization `orgId`: links or provisions their
+ * Employee record and resolves permissions. The tenant-scoped db must already be bound to
+ * `orgId` (it is in a signed-in request; the MCP endpoint binds it with runAsOrganization).
+ * Null when the member has no active employee record.
  */
-const resolve = cache(async (): Promise<Resolved> => {
-  const { userId, orgId, orgRole } = await auth();
-  if (!userId) return { status: "signed-out" };
-  if (!orgId) return { status: "no-org" };
-
+export async function sessionForMember(
+  userId: string,
+  orgId: string,
+  orgRole: string | null | undefined,
+  loadUser?: () => Promise<User | null>,
+): Promise<Session | null> {
   const linked = await db.employee.findFirst({ where: { clerkUserId: userId }, include: { accessRole: true } });
-  const employee = linked ?? (await provisionEmployee(userId, orgId));
-  if (!employee || employee.status !== "ACTIVE") return { status: "no-employee" };
+  const employee = linked ?? (await provisionEmployee(userId, orgId, loadUser));
+  if (!employee || employee.status !== "ACTIVE") return null;
 
   // A directory record linked just now may already have had a role assigned by an admin.
   const accessRole = linked
@@ -43,20 +45,45 @@ const resolve = cache(async (): Promise<Resolved> => {
   const permissions = effectivePermissions(role, accessRole?.permissions);
 
   return {
-    status: "ok",
-    session: {
-      userId,
-      organizationId: orgId,
-      employeeId: employee.id,
-      role,
-      name: `${employee.firstName} ${employee.lastName}`.trim(),
-      accessRole: role !== "ADMIN" && accessRole ? { id: accessRole.id, name: accessRole.name } : null,
-      permissions,
-    },
+    userId,
+    organizationId: orgId,
+    employeeId: employee.id,
+    role,
+    name: `${employee.firstName} ${employee.lastName}`.trim(),
+    accessRole: role !== "ADMIN" && accessRole ? { id: accessRole.id, name: accessRole.name } : null,
+    permissions,
   };
+}
+
+/**
+ * Clerk proves who the person is and which organization is active (and their org
+ * role); our DB holds that organization's Employee record. Memoised per request.
+ * The employee lookup is DB-only after the first visit; Clerk's API is called
+ * only to provision a new member (see provisionEmployee).
+ */
+const resolve = cache(async (): Promise<Resolved> => {
+  const { userId, orgId, orgRole } = await auth();
+  if (!userId) return { status: "signed-out" };
+  if (!orgId) return { status: "no-org" };
+  const session = await sessionForMember(userId, orgId, orgRole);
+  return session ? { status: "ok", session } : { status: "no-employee" };
 });
 
+/**
+ * A session established by something other than a Clerk browser/mobile session token, today
+ * the MCP endpoint (src/lib/mcp), which verifies an OAuth access token and resolves the
+ * organization and employee itself. While bound, getSession()/requireSession() return it and the
+ * tenant-scoped db is bound to its organization, so route handlers run unchanged as that person.
+ */
+const boundSession = new AsyncLocalStorage<Session>();
+
+export function runAsSession<T>(session: Session, fn: () => Promise<T>): Promise<T> {
+  return runAsOrganization(session.organizationId, () => boundSession.run(session, async () => await fn()));
+}
+
 export async function getSession(): Promise<Session | null> {
+  const bound = boundSession.getStore();
+  if (bound) return bound;
   const r = await resolve();
   return r.status === "ok" ? r.session : null;
 }
@@ -115,7 +142,7 @@ export async function assertCanViewEmployee(s: Session, employeeId: string, modu
 
 /**
  * `<module>.approve_all`; or `<module>.approve_team` for the applicant's direct manager or
- * the request's assigned approver (e.g. a skip-level manager after escalation, see
+ * the request's assigned approver (requests assigned before L1-only routing, see
  * src/lib/approvals.ts); never your own request.
  */
 export async function assertCanApprove(s: Session, applicantId: string, module: Module, assignedApproverId?: string | null) {

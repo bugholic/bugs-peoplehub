@@ -1,4 +1,4 @@
-import { currentUser } from "@clerk/nextjs/server";
+import { currentUser, type User } from "@clerk/nextjs/server";
 import type { Employee } from "@/generated/prisma/client";
 import { db } from "./db";
 import { nextEmpCode } from "./org";
@@ -28,9 +28,16 @@ async function ensureOrgDefaults() {
  * existing directory record (same verified email, not yet linked) or creates one.
  * Returns null when there's no verified email to identify them by, or the email
  * already belongs to a different, linked employee.
+ *
+ * `loadUser` defaults to the signed-in request's user. Callers without a Clerk session token
+ * (the MCP endpoint, which has only an OAuth access token) load it from the Backend API instead.
  */
-export async function provisionEmployee(clerkUserId: string, organizationId: string): Promise<Employee | null> {
-  const user = await currentUser();
+export async function provisionEmployee(
+  clerkUserId: string,
+  organizationId: string,
+  loadUser: () => Promise<User | null> = currentUser,
+): Promise<Employee | null> {
+  const user = await loadUser();
   const primary = user?.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
   if (!user || !primary || primary.verification?.status !== "verified") return null;
   const email = primary.emailAddress.toLowerCase();

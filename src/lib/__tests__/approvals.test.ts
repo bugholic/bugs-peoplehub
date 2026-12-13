@@ -119,8 +119,8 @@ describe.skipIf(!process.env.DATABASE_URL)("approver routing (T12, against the D
     expect(await resolveApprover(emp, "leave")).toBe(mgr);
   });
 
-  it("skips a manager without approve rights and goes up the line", async () => {
-    expect(await resolveApprover(x, "leave")).toBe(vp);
+  it("sends to HR (null), not a skip-level manager, when the direct manager can't approve", async () => {
+    expect(await resolveApprover(x, "leave")).toBeNull();
   });
 
   it("sends the top of the chain to the HR queue (null)", async () => {
@@ -141,11 +141,11 @@ describe.skipIf(!process.env.DATABASE_URL)("approver routing (T12, against the D
     await expect(assertCanApprove(sessionFor(lead, "EMPLOYEE"), x, "leave", lead)).rejects.toMatchObject({ status: 403 });
   });
 
-  it("moves pending requests off a deactivated approver and tells the new one", async () => {
+  it("moves pending requests off a deactivated approver to HR, never to the skip-level manager", async () => {
     await db.employee.update({ where: { id: mgr }, data: { status: "INACTIVE" } });
     expect(await onEmployeeChanged(mgr, { managerChanged: false, deactivated: true })).toBe(1);
-    expect(await approverOf(requestId)).toBe(vp);
-    expect(await titlesFor(vp)).toEqual(["emp T's Casual request now needs your approval"]);
+    expect(await approverOf(requestId)).toBeNull();
+    expect(await titlesFor(vp)).toEqual([]);
     await db.employee.update({ where: { id: mgr }, data: { status: "ACTIVE" } });
   });
 
@@ -155,28 +155,21 @@ describe.skipIf(!process.env.DATABASE_URL)("approver routing (T12, against the D
     expect(await approverOf(requestId)).toBe(mgr);
   });
 
-  it("escalates a stale request one level at a time, then to HR", async () => {
+  it("escalates a stale request straight to HR, skipping the skip-level manager", async () => {
     const now = new Date();
     const stale = new Date(now.getTime() - 4 * 86_400_000);
     await db.leaveRequest.update({ where: { id: requestId }, data: { approverAssignedAt: stale } });
     expect(await escalateStaleApprovals(now, 3)).toEqual({ repaired: 0, escalated: 1 });
-    expect(await approverOf(requestId)).toBe(vp);
-
-    // Fresh clock: nothing happens until it's stale again.
-    expect(await escalateStaleApprovals(now, 3)).toEqual({ repaired: 0, escalated: 0 });
-
-    await db.leaveRequest.update({ where: { id: requestId }, data: { approverAssignedAt: stale } });
-    await escalateStaleApprovals(now, 3);
-    expect(await approverOf(requestId)).toBe(ceo);
-
-    await db.leaveRequest.update({ where: { id: requestId }, data: { approverAssignedAt: stale } });
-    await escalateStaleApprovals(now, 3);
     expect(await approverOf(requestId)).toBeNull(); // HR queue
-    expect((await titlesFor(ceo)).length).toBeGreaterThanOrEqual(2); // escalated to ceo, then to HR (ceo is an org admin)
+    expect(await titlesFor(vp)).toEqual([]);
+
+    // Already with HR: nothing more to escalate.
+    await db.leaveRequest.update({ where: { id: requestId }, data: { approverAssignedAt: stale } });
+    expect(await escalateStaleApprovals(now, 3)).toEqual({ repaired: 0, escalated: 0 });
   });
 
   it("repairs requests stuck on someone deactivated outside the app flow", async () => {
-    await db.leaveRequest.update({ where: { id: requestId }, data: { approverId: lead } });
+    await db.leaveRequest.update({ where: { id: requestId }, data: { approverId: lead, approverAssignedAt: new Date() } });
     await db.employee.update({ where: { id: lead }, data: { status: "INACTIVE" } });
     const res = await escalateStaleApprovals(new Date(), 3);
     expect(res.repaired).toBe(1);

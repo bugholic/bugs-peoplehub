@@ -21,6 +21,29 @@ components:
       in: cookie
       name: ph_session
   schemas:
+    CalendarEvent:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        start: { type: string, description: "ISO datetime, or YYYY-MM-DD when allDay" }
+        end: { type: string }
+        allDay: { type: boolean }
+        location: { type: string, nullable: true }
+        meetingUrl: { type: string, nullable: true, description: Google Meet or other video link }
+        htmlLink: { type: string, nullable: true, description: Opens the event in Google Calendar }
+    CalendarFeed:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [not_asked, declined, needs_permission, connected, error]
+          description: "not_asked: show the opt-in prompt. declined: show nothing. needs_permission: opted in but Google hasn't granted the scope. connected: events filled. error: retry later."
+        provider: { type: string, enum: [google] }
+        events: { type: array, items: { $ref: "#/components/schemas/CalendarEvent" } }
+        accountEmail: { type: string, nullable: true }
+        scope: { type: string, example: "https://www.googleapis.com/auth/calendar.events.readonly" }
+        message: { type: string }
     Error:
       type: object
       properties:
@@ -62,7 +85,7 @@ components:
           items: { $ref: "#/components/schemas/Permission" }
     Permission:
       type: string
-      enum: [employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members]
+      enum: [employees.view_all, employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members]
     AccessRole:
       type: object
       properties:
@@ -594,7 +617,24 @@ paths:
                 type: object
                 properties:
                   session: { $ref: "#/components/schemas/Session" }
-                  employee: { $ref: "#/components/schemas/EmployeeSummary" }
+                  employee:
+                    nullable: true
+                    allOf:
+                      - $ref: "#/components/schemas/EmployeeSummary"
+                      - type: object
+                        description: Home-screen basics.
+                        properties:
+                          reportingManager:
+                            type: object
+                            nullable: true
+                            description: The caller's own reporting manager (always visible to them).
+                            properties:
+                              id: { type: string }
+                              name: { type: string }
+                              email: { type: string }
+                              photoUrl: { type: string, nullable: true }
+                              designation: { type: string, nullable: true }
+                          directReports: { type: integer, description: Active direct reports. }
                   timeZone: { type: string, example: "Asia/Kolkata", description: "The signed-in person's zone (location override, else organization). Show times and compute today in it." }
                   organization:
                     type: object
@@ -641,6 +681,7 @@ paths:
     get:
       tags: [Employees]
       summary: List employees in the directory
+      description: "Visibility is L1 (one level): without an organization-wide permission (employees.view_all, or any *_all / employees.edit-type HR permission) the caller sees only themselves, their reporting manager and their direct reports. With E1 -> E2 -> E3, E1 sees E2 but not E3. A reportingManagerId outside the caller's visible set is returned as null."
       parameters:
         - in: query
           name: q
@@ -690,7 +731,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EmployeeSummary" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { description: "Email already has a login" }
+        "409": { description: "EMAIL_TAKEN: another employee already uses this email" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/employees/{id}:
@@ -702,6 +743,7 @@ paths:
     get:
       tags: [Employees]
       summary: Get an employee's profile
+      description: "Visibility is L1 (one level): without an organization-wide permission (employees.view_all, or any *_all / employees.edit-type HR permission) the caller sees only themselves, their reporting manager and their direct reports. With E1 -> E2 -> E3, E1 sees E2 but not E3. 404 for anyone outside that set; reportingManager is null when the manager is outside it (e.g. your manager's manager)."
       responses:
         "200":
           description: OK
@@ -765,14 +807,68 @@ paths:
     get:
       tags: [Employees]
       summary: Flat list of active employees with their manager, for rendering an org chart
+      description: "Visibility is L1 (one level): without an organization-wide permission (employees.view_all, or any *_all / employees.edit-type HR permission) the caller sees only themselves, their reporting manager and their direct reports. With E1 -> E2 -> E3, E1 sees E2 but not E3. scope tells which view was returned; managerId links to anyone outside the set are null (they become roots)."
       responses:
         "200":
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scope: { type: string, enum: [organization, team], description: "organization = full chart (HR/admin); team = self, reporting manager and direct reports" }
+                  nodes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        title: { type: string, nullable: true }
+                        photoUrl: { type: string, nullable: true }
+                        managerId: { type: string, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/calendar:
+    get:
+      tags: [Auth]
+      summary: The caller's upcoming Google Calendar events for the home screen (next 7 days)
+      description: Opt-in. Until the caller says yes (PUT /api/calendar/preference) status is not_asked and Google is never called. After opting in, the client requests the read-only scope on the caller's Google account via Clerk (externalAccount.reauthorize / user.createExternalAccount with additionalScopes = scope) whenever status is needs_permission. Own calendar only; nothing is stored.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CalendarFeed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/calendar/preference:
+    put:
+      tags: [Auth]
+      summary: Record the caller's answer to "show my calendar on the home screen?"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean, description: "true = opted in (then grant the Google scope if status is needs_permission); false = declined, hide the card and stop all reads" }
+      responses:
+        "200":
+          description: The feed after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CalendarFeed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/lookups:
     get:
       tags: [Employees]
       summary: Departments, designations, locations, shifts and potential managers, for form dropdowns
+      description: managers follows L1 visibility (see GET /api/employees); organization-wide roles get everyone.
       responses:
         "200":
           description: OK
