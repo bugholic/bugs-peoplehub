@@ -117,6 +117,10 @@ and "Unpaid" for `unlimited`. Update `LeaveBalance` in `lib/types.ts`.
 **Build.** A bell with an unread badge in the tab header, a notifications screen (tap = mark read + navigate, "Mark all read"),
 refresh on app foreground (`AppState`) plus polling while open. Push delivery comes later (TODO **F4**, Expo push); design the list so a push tap can open the same deep link.
 
+**Email (T9, server-side only).** When `EMAIL_PROVIDER` is set, the server also emails every notification to its
+recipient (active employees who have joined), with a button to the web `link`. Nothing to build on mobile; the
+email links open the web app.
+
 ## M5. Approvals routing ⬜ (T12)
 
 - Requests are assigned to the first person up the applicant's reporting line who is active, has a login, and has approve rights; if nobody, to the HR queue (`approver: null`). Requests move when the manager changes or is deactivated, and escalate one level after `APPROVAL_ESCALATION_DAYS` (default 3) without a decision.
@@ -351,6 +355,19 @@ the error message from the response on 400/409. Exclude the employee themself fr
 
 ---
 
+## M16. MVP: L1 visibility, home-screen basics, opt-in calendar ✅ (X3, done in `mobile/` 2026-12-13)
+**Rule (server-enforced):** the reporting hierarchy is visible one level only. With E1 → E2 → E3, E1 sees E2 but not E3; E3 sees E2 but not E1. Without an organization-wide permission (new `employees.view_all`, or any HR-type `*_all` / `employees.edit` / `attendance.edit` …, see `peoplehub/src/lib/visibility.ts#ORG_WIDE`) a person sees only themselves, their reporting manager and their direct reports.
+- `GET /api/org-chart` now returns `{ scope: "organization" | "team", nodes }`; in `team` scope `managerId` links outside the set are null (those nodes are roots). Mobile shows a one-line explanation in team scope.
+- `GET /api/employees` (directory/search) and `GET /api/lookups` `managers` are limited to the visible set; `reportingManagerId` outside it is null.
+- `GET /api/employees/{id}`, `/profile`, `/photo`: **404** for anyone outside the set; `reportingManager` is null when it's outside (your manager's manager). Mobile already shows `ErrorState` for a 404.
+- Approvals: requests now go to the direct manager or the HR queue only, never a skip-level manager (also on escalation and deactivation).
+
+**Home screen basics:** `GET /api/me` `employee` adds `reportingManager { id, name, email, photoUrl, designation } | null`, `directReports`, `location`, `joinDate`, `phone`. Mobile home has a "Reporting manager" card under the header.
+
+**Calendar (optional, ask first):** `GET /api/calendar` → `CalendarFeed { status, provider: "google", events, accountEmail, scope, message? }`; `PUT /api/calendar/preference { enabled }` returns the new feed.
+- `not_asked`: show the prompt ("Allow access" / "Not now"); Google is never called before a yes. `declined`: hide the card (home shows a "Show my calendar" link to turn it back on). `needs_permission`: call Clerk `user.externalAccounts.find(provider === "google").reauthorize({ additionalScopes: [feed.scope], redirectUrl })` (or `user.createExternalAccount({ strategy: "oauth_google", … })` if no Google account), open `verification.externalVerificationRedirectURL` with `WebBrowser.openAuthSessionAsync`, then `user.reload()` and refetch. `connected`: list `events`. `error`: retry.
+- Mobile uses `AuthSession.makeRedirectUri({ path: "sso-callback" })`, the same redirect as Google sign-in. Implemented in `mobile/src/components/calendar-card.tsx`.
+
 ## `lib/types.ts` checklist
 
 - [ ] `AuthSession`: `permissions: string[]`, `accessRole: Ref | null`
@@ -379,3 +396,6 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-11-26 | T18 | M13 return early / revoke leave; `/shorten`, `LEAVE_REVOKED` |
 | 2026-11-26 | T20+T21 | M14 extended profile + `employees.view_sensitive` / `edit_sensitive` |
 | 2026-12-02 | X2 | M15 inline employee editing (dept / designation / location / manager / email), `REPORTING_CYCLE`, `EMAIL_TAKEN` |
+| 2026-12-13 | X3 | M16 L1 visibility (`employees.view_all`, org-chart `scope`, 404 outside set), `/api/me` reporting manager, opt-in Google Calendar (`/api/calendar`, `/api/calendar/preference`); mobile updated in the same change |
+| 2026-12-13 | X4 | No mobile change. New `/api/mcp` (MCP server for AI-assisted company setup, see `peoplehub/docs/MCP.md`). `POST /api/employees` now answers 409 `EMAIL_TAKEN` for a duplicate email (was 500); the mobile app doesn't create employees |
+| 2026-12-13 | T9 | No mobile change. M4 note: notifications are also emailed when `EMAIL_PROVIDER` is set |

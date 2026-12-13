@@ -35,10 +35,23 @@ const TTL_RULES: [RegExp, number][] = [
 const DEFAULT_TTL = 15_000;
 const ttlFor = (url: string) => TTL_RULES.find(([re]) => re.test(url))?.[1] ?? DEFAULT_TTL;
 
-export function invalidateApiCache() {
+function dropCache() {
   generation++;
   store.clear();
   inflight.clear();
+}
+
+// The cache is per tab, so a write in one tab (e.g. assigning a reporting manager) used to leave
+// other open tabs serving the old /api/me etc. until their TTL ran out and they happened to refetch.
+// Writes now tell every other tab of this origin to drop theirs too.
+const peers = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("api-cache") : null;
+peers?.addEventListener("message", (e) => {
+  if (e.data === "invalidate") dropCache();
+});
+
+export function invalidateApiCache() {
+  dropCache();
+  peers?.postMessage("invalidate");
 }
 
 /** Call with `${userId}:${organizationId}`; clears the cache when it changes. */

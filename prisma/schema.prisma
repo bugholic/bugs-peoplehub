@@ -120,6 +120,8 @@ model Employee {
   // Work shift; null = the organization default shift (Shift.isDefault), if any.
   shiftId            String?
   shift              Shift?         @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  // Home-screen calendar consent (src/lib/calendar.ts): null = never asked, false = declined, true = opted in.
+  calendarOptIn      Boolean?
 
   leaveBalances          LeaveBalance[]
   leaveRequests          LeaveRequest[]           @relation("Applicant")

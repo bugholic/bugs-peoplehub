@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, route, notFound, forbidden, badRequest, can } from "@/lib/authz";
+import { assertCanSeeEmployee } from "@/lib/visibility";
 import { MAX_PHOTO_BYTES, deleteObject, getObject, photoKey, putObject, sniffImage } from "@/lib/storage";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,6 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = route<Ctx>(async (_req, { params }) => {
   const session = await requireSession();
   const { id } = await params;
+  await assertCanSeeEmployee(session, id);
   const employee = await db.employee.findUnique({ where: { id }, select: { id: true, photoUrl: true } });
   if (!employee?.photoUrl) throw notFound("Photo");
 

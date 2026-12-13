@@ -6,6 +6,7 @@ import { employeeUpdateSchema, selfUpdateSchema } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
 import { assertRefsInOrg } from "@/lib/refs";
 import { onEmployeeChanged } from "@/lib/approvals";
+import { assertCanSeeEmployee, visibilityFor, visibleManager } from "@/lib/visibility";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -44,12 +45,15 @@ async function assertNoReportingCycle(employeeId: string, managerId: string) {
   }
 }
 
-export const GET =route<Ctx>(async (_req, { params }) => {
-  await requireSession();
+export const GET = route<Ctx>(async (_req, { params }) => {
+  const session = await requireSession();
   const { id } = await params;
+  await assertCanSeeEmployee(session, id);
   const employee = await db.employee.findUnique({ where: { id }, select: detail });
   if (!employee) throw notFound("Employee");
-  return NextResponse.json(serialize(employee));
+  // Viewing your own manager doesn't reveal *their* manager (L1 visibility).
+  const reportingManager = visibleManager(await visibilityFor(session), employee.reportingManager);
+  return NextResponse.json(serialize({ ...employee, reportingManager }));
 });
 
 export const PATCH = route<Ctx>(async (req, { params }) => {

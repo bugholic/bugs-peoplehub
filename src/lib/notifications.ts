@@ -1,9 +1,13 @@
+import { after } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
-import { db } from "./db";
+import { currentOrganizationId, db, dbUnscoped } from "./db";
+import { appOrigin, emailEnabled, sendEmail, type EmailMessage } from "./email";
+import { notificationEmail } from "./email/templates";
 
 /**
  * In-app notifications. `notify()` is the single entry point that domain code calls;
- * later delivery channels (email, Expo push; docs/TODO.md T9/T10) hook in there.
+ * it also delivers each one by email when EMAIL_PROVIDER is set (src/lib/email, T9).
+ * Expo push (docs/TODO.md F4) will hook in the same place.
  */
 export const NOTIFICATION_TYPES = [
   "LEAVE_SUBMITTED",
@@ -37,7 +41,8 @@ export type NotifyInput = {
 };
 
 /**
- * Creates one notification per distinct recipient, skipping null ids and the actor.
+ * Creates one notification per distinct recipient, skipping null ids and the actor, and
+ * emails it to them (see emailNotification). Returns how many in-app notifications were made.
  * Best effort: a failure is logged, never thrown, so it can't undo or fail the
  * request that triggered it. Call it after the triggering write has committed.
  */
@@ -55,10 +60,47 @@ export async function notify(recipientIds: readonly (string | null | undefined)[
         link: n.link ?? null,
       })),
     });
+    await emailNotification(recipients, n);
     return count;
   } catch (err) {
     console.error("notify failed", n.type, err);
     return 0;
+  }
+}
+
+/**
+ * The emails for one notification: to recipients who are active and have joined (a
+ * directory-only record can't sign in to act on it). Built here, while the tenant context is
+ * bound; the sending runs after the response via `after()`, so SMTP latency never slows the
+ * request. Outside a request scope (tests, scripts) `after()` throws and they're sent inline.
+ */
+export async function notificationEmails(recipients: readonly string[], n: NotifyInput): Promise<EmailMessage[]> {
+  const people = await db.employee.findMany({
+    where: { id: { in: [...recipients] }, status: "ACTIVE", clerkUserId: { not: null } },
+    select: { email: true },
+  });
+  if (people.length === 0) return [];
+  const org = await dbUnscoped.organization.findUnique({ where: { id: await currentOrganizationId() }, select: { name: true } });
+  const origin = appOrigin();
+  return people.map((p) => notificationEmail({ to: p.email, title: n.title, body: n.body, link: n.link, organizationName: org?.name, origin }));
+}
+
+async function emailNotification(recipients: readonly string[], n: NotifyInput) {
+  if (!emailEnabled()) return;
+  try {
+    const messages = await notificationEmails(recipients, n);
+    if (messages.length === 0) return;
+    // Sequential: Gmail SMTP throttles bursts, and these are a handful per event.
+    const send = async () => {
+      for (const m of messages) await sendEmail(m);
+    };
+    try {
+      after(send);
+    } catch {
+      await send();
+    }
+  } catch (err) {
+    console.error("notification email failed", n.type, err);
   }
 }
 
