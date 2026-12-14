@@ -25,7 +25,15 @@ const handler = createMcpHandler(
 );
 
 // The same Clerk client the rest of the app uses (passed explicitly instead of the package's lazy import).
-const authed = clerkInstrumentHandler(handler, { ...mcpAuthOptions, clerkClient: () => clerkClient() });
+// Logs why a token was refused (never the token): a missing one is just the client's first, unauthenticated request.
+const authed = clerkInstrumentHandler(handler, {
+  ...mcpAuthOptions,
+  clerkClient: () => clerkClient(),
+  onAuthFailure: (failure, req) => {
+    if (failure.reason === "missing_token") return;
+    console.warn(`MCP auth failed: ${failure.reason}`, { origin: new URL(req.url).origin, code: failure.cause?.code, message: failure.cause?.message });
+  },
+});
 
 // Browser-based clients (MCP Inspector) need CORS to read the 401 challenge; tokens are bearer, never cookies.
 const corsHeaders = {
