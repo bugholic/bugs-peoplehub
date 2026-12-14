@@ -86,7 +86,7 @@ export function CalendarCard({ calendar, className }: { calendar: Calendar; clas
       </Card>
     ) : null;
   }
-  if (feed.status === "declined") return null;
+  if (feed.status === "declined" || feed.status === "disabled") return null;
 
   return (
     <Card className={className}>

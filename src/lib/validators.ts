@@ -232,7 +232,7 @@ export const attendanceImportSchema = z
 export const attendanceEditsQuery = z.object({ employeeId: z.string().min(1), month: z.string().regex(/^\d{4}-\d{2}$/).optional() });
 
 export const organizationSettingsSchema = z
-  .object({ timeZone, weekOff })
+  .object({ timeZone, weekOff, calendarEnabled: z.boolean() })
   .partial()
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");

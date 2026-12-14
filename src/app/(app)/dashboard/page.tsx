@@ -156,7 +156,7 @@ export default function DashboardPage() {
   if (loading) return <Spinner />;
 
   const pendingCount = pendingLeave.length + pendingReg.length + pendingRemote.length;
-  const calendarShown = !!calendar.feed && calendar.feed.status !== "declined";
+  const calendarShown = !!calendar.feed && calendar.feed.status !== "declined" && calendar.feed.status !== "disabled";
 
   async function showCalendar() {
     try {

@@ -6,15 +6,17 @@ import { TimeZoneSetting } from "./time-zone-setting";
 import { WeekOffSetting } from "./week-off-setting";
 import { AiAssistantSetting } from "./ai-assistant";
 import { EmailSetting } from "./email-setting";
+import { CalendarSetting } from "./calendar-setting";
 
 export default async function SettingsPage() {
   const session = await requirePagePermission("org.structure");
   return (
     <>
-      <PageHeader title="Organization structure" description="Company branding, time zone, weekly off, connections (email, AI assistants), and the departments and designations your employees are assigned to." />
+      <PageHeader title="Organization structure" description="Company branding, time zone, weekly off, connections (Google Calendar, email, AI assistants), and the departments and designations your employees are assigned to." />
       <BannerUpload />
       <TimeZoneSetting />
       <WeekOffSetting />
+      <CalendarSetting />
       {can(session, "org.email") && <EmailSetting />}
       {can(session, "org.mcp") && <AiAssistantSetting />}
       <div className="grid gap-6 lg:grid-cols-2">
