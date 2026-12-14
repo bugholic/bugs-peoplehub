@@ -117,9 +117,10 @@ and "Unpaid" for `unlimited`. Update `LeaveBalance` in `lib/types.ts`.
 **Build.** A bell with an unread badge in the tab header, a notifications screen (tap = mark read + navigate, "Mark all read"),
 refresh on app foreground (`AppState`) plus polling while open. Push delivery comes later (TODO **F4**, Expo push); design the list so a push tap can open the same deep link.
 
-**Email (T9, server-side only).** When `EMAIL_PROVIDER` is set, the server also emails every notification to its
-recipient (active employees who have joined), with a button to the web `link`. Nothing to build on mobile; the
-email links open the web app.
+**Email (T9, X5, server-side only).** The server also emails every notification to its recipient (active employees who
+have joined), with a button to the web `link`, using the organization's own sender (web Settings → Email notifications:
+Gmail / Resend / SMTP, `GET|PUT|DELETE /api/organization/email`, `POST /api/organization/email/test`) or the server default.
+Nothing to build on mobile; sender setup stays on the web. New permission key `org.email` (M0: just another key in `permissions`).
 
 ## M5. Approvals routing ⬜ (T12)
 
@@ -399,3 +400,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-13 | X3 | M16 L1 visibility (`employees.view_all`, org-chart `scope`, 404 outside set), `/api/me` reporting manager, opt-in Google Calendar (`/api/calendar`, `/api/calendar/preference`); mobile updated in the same change |
 | 2026-12-13 | X4 | No mobile change. New `/api/mcp` (MCP server for AI-assisted company setup, see `peoplehub/docs/MCP.md`). `POST /api/employees` now answers 409 `EMAIL_TAKEN` for a duplicate email (was 500); the mobile app doesn't create employees |
 | 2026-12-13 | T9 | No mobile change. M4 note: notifications are also emailed when `EMAIL_PROVIDER` is set |
+| 2026-12-13 | X5 | No mobile change. M4 email note: per-organization sender (web Settings), new permission `org.email` |

@@ -1,12 +1,14 @@
 import { after } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { currentOrganizationId, db, dbUnscoped } from "./db";
-import { appOrigin, emailEnabled, sendEmail, type EmailMessage } from "./email";
+import { appOrigin, trySendEmail, type EmailMessage } from "./email";
+import { currentSender, recordEmailOutcome } from "./email/settings";
 import { notificationEmail } from "./email/templates";
 
 /**
  * In-app notifications. `notify()` is the single entry point that domain code calls;
- * it also delivers each one by email when EMAIL_PROVIDER is set (src/lib/email, T9).
+ * it also emails each one with the organization's sender (Settings → Email, else the server
+ * default; src/lib/email/settings.ts, T9).
  * Expo push (docs/TODO.md F4) will hook in the same place.
  */
 export const NOTIFICATION_TYPES = [
@@ -86,13 +88,20 @@ export async function notificationEmails(recipients: readonly string[], n: Notif
 }
 
 async function emailNotification(recipients: readonly string[], n: NotifyInput) {
-  if (!emailEnabled()) return;
   try {
+    const sender = await currentSender();
+    if (!sender) return;
     const messages = await notificationEmails(recipients, n);
     if (messages.length === 0) return;
     // Sequential: Gmail SMTP throttles bursts, and these are a handful per event.
     const send = async () => {
-      for (const m of messages) await sendEmail(m);
+      let error: string | null = null;
+      for (const m of messages) {
+        const r = await trySendEmail(sender.config, m);
+        if (!r.ok) error = r.error;
+      }
+      // Surface a broken sender on the Settings page, and clear it once delivery works again.
+      if (sender.source === "organization" && error !== sender.lastError) await recordEmailOutcome(sender.organizationId, error);
     };
     try {
       after(send);

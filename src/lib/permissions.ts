@@ -58,6 +58,7 @@ export const PERMISSION_GROUPS = [
     permissions: [
       { key: "org.structure", label: "Manage departments, designations & branding", description: "Add and remove departments and job titles, and set the company banner." },
       { key: "org.members", label: "Manage members", description: "Add existing users to the organization and manage memberships." },
+      { key: "org.email", label: "Configure email delivery", description: "Choose how notification emails are sent (Gmail, Resend or any SMTP service) and enter the sender's credentials." },
     ],
   },
 ] as const satisfies readonly PermissionGroup[];

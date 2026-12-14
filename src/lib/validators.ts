@@ -237,6 +237,30 @@ export const organizationSettingsSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
+// Organization email sender (src/lib/email/settings.ts). Secrets may be omitted to keep the saved one.
+const senderFields = {
+  enabled: z.boolean().default(true),
+  fromName: z.string().trim().max(100).nullish().transform((v) => v || null),
+  fromEmail: z.email().trim().toLowerCase(),
+};
+const secret = z.string().trim().min(1).max(2000).optional();
+export const emailSettingsSchema = z.discriminatedUnion("provider", [
+  z.object({ provider: z.literal("gmail"), ...senderFields, password: secret }).strict(),
+  z.object({ provider: z.literal("resend"), ...senderFields, apiKey: secret }).strict(),
+  z
+    .object({
+      provider: z.literal("smtp"),
+      ...senderFields,
+      smtpHost: z.string().trim().min(1).max(255).regex(/^[a-z0-9.-]+$/i, "Must be a host name, e.g. smtp.example.com"),
+      smtpPort: z.number().int().min(1).max(65535),
+      smtpSecure: z.boolean().optional(),
+      smtpUser: z.string().trim().min(1).max(255),
+      password: secret,
+    })
+    .strict(),
+]);
+export type EmailSettingsInput = z.infer<typeof emailSettingsSchema>;
+
 export const locationCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   // null = the organization's zone

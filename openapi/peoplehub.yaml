@@ -403,6 +403,71 @@ components:
         timeZone: { type: string, example: "Asia/Kolkata" }
         weekOff: { type: string, example: "0,6", description: "Week-off pattern: comma-separated tokens, \"D\" = weekday D off every week (0 = Sunday ... 6 = Saturday), \"D#n\" = only the n-th D of the month (n 1-5). E.g. \"0,6\" = Sat + Sun, \"0,6#2,6#4\" = Sundays + 2nd and 4th Saturday, \"5,6\" = Fri + Sat, \"\" = none. Stored canonical (sorted, deduplicated); at least one weekday must stay working." }
         bannerUrl: { type: string, nullable: true }
+    EmailSettings:
+      type: object
+      description: The organization's own outgoing email sender. Credentials (App Password, SMTP password, API key) are stored encrypted and never returned.
+      properties:
+        provider: { type: string, enum: [gmail, smtp, resend] }
+        enabled: { type: boolean, description: "false = no notification emails for this organization (the saved credentials are kept)" }
+        fromName: { type: string, nullable: true, example: "Acme HR" }
+        fromEmail: { type: string, format: email, description: "Sender address. For gmail it is also the account that signs in." }
+        smtpHost: { type: string, nullable: true, description: "smtp only" }
+        smtpPort: { type: integer, nullable: true, description: "smtp only" }
+        smtpSecure: { type: boolean, nullable: true, description: "smtp only: true = implicit TLS (465), false = STARTTLS (587)" }
+        smtpUser: { type: string, nullable: true, description: "smtp only" }
+        lastTestedAt: { type: string, format: date-time, nullable: true, description: "Last test email attempt" }
+        lastError: { type: string, nullable: true, description: "Error from the last test or delivery attempt; null once one succeeds" }
+        updatedAt: { type: string, format: date-time }
+    EmailSettingsResponse:
+      type: object
+      properties:
+        settings:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/EmailSettings" }]
+          description: null = the organization hasn't set up its own sender
+        platformDefault: { type: boolean, description: "Whether the server has a default sender (used while `settings` is null)" }
+    EmailSettingsInput:
+      description: >-
+        One of three providers. The secret (`password` / `apiKey`) may be omitted to keep the saved one, but is
+        required the first time and whenever the provider changes. Any SMTP service (Brevo, SendGrid, Mailjet,
+        Zoho, Amazon SES, ...) works through `smtp`.
+      oneOf:
+        - type: object
+          title: Gmail
+          additionalProperties: false
+          required: [provider, fromEmail]
+          properties:
+            provider: { type: string, enum: [gmail] }
+            enabled: { type: boolean, default: true }
+            fromName: { type: string, nullable: true, maxLength: 100 }
+            fromEmail: { type: string, format: email, description: "The Gmail / Google Workspace address" }
+            password: { type: string, description: "A Google App Password (needs 2-Step Verification); spaces are ignored", writeOnly: true }
+        - type: object
+          title: Resend
+          additionalProperties: false
+          required: [provider, fromEmail]
+          properties:
+            provider: { type: string, enum: [resend] }
+            enabled: { type: boolean, default: true }
+            fromName: { type: string, nullable: true, maxLength: 100 }
+            fromEmail: { type: string, format: email, description: "On a domain verified in Resend" }
+            apiKey: { type: string, example: "re_...", writeOnly: true }
+        - type: object
+          title: SMTP
+          additionalProperties: false
+          required: [provider, fromEmail, smtpHost, smtpPort, smtpUser]
+          properties:
+            provider: { type: string, enum: [smtp] }
+            enabled: { type: boolean, default: true }
+            fromName: { type: string, nullable: true, maxLength: 100 }
+            fromEmail: { type: string, format: email }
+            smtpHost: { type: string, example: "smtp-relay.brevo.com" }
+            smtpPort: { type: integer, minimum: 1, maximum: 65535, example: 587 }
+            smtpSecure: { type: boolean, description: "Default: true for port 465, else false (STARTTLS)" }
+            smtpUser: { type: string }
+            password: { type: string, writeOnly: true }
+      discriminator:
+        propertyName: provider
     OfficeLocation:
       type: object
       properties:
@@ -676,6 +741,84 @@ paths:
               schema: { $ref: "#/components/schemas/OrganizationSettings" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/organization/email:
+    get:
+      tags: [Auth]
+      summary: The organization's email sender (org.email)
+      description: Notifications are emailed with the organization's own sender when set and enabled, else with the server default (if any).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettingsResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Auth]
+      summary: Set up the organization's email sender (org.email)
+      description: Saves without sending anything; call `POST /api/organization/email/test` to check the credentials.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailSettingsInput" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailSettingsResponse" }
+        "400":
+          description: "`SECRET_REQUIRED`: no password / API key saved for this provider yet"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503":
+          description: "`SECRETS_KEY_MISSING`: the server has no SECRETS_KEY to encrypt credentials with"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      tags: [Auth]
+      summary: Remove the organization's sender and its credentials (org.email)
+      description: Emails go back to the server default sender, or stop if there is none.
+      responses:
+        "204": { description: Removed (also when nothing was set) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/organization/email/test:
+    post:
+      tags: [Auth]
+      summary: Send a test email to yourself (org.email)
+      description: Uses the sender notifications would use right now (the organization's saved one, else the server default) and records the outcome in `lastTestedAt` / `lastError`.
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sentTo: { type: string, format: email }
+                  provider: { type: string, enum: [gmail, smtp, resend] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`EMAIL_NOT_CONFIGURED`: no sender (none saved or it's disabled, and no server default)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: "`EMAIL_SEND_FAILED`: the provider refused it; `message` has its reason (e.g. a rejected App Password)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/employees:
     get:
