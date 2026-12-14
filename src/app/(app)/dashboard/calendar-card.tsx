@@ -123,7 +123,7 @@ export function CalendarCard({ calendar, className }: { calendar: Calendar; clas
       {feed.status === "needs_permission" && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <p className="flex-1 text-[13px] text-muted-foreground">
-            PeopleHub needs permission from Google to read your calendar{feed.accountEmail ? ` (${feed.accountEmail})` : ""}.
+            {feed.message ?? `PeopleHub needs permission from Google to read your calendar${feed.accountEmail ? ` (${feed.accountEmail})` : ""}.`}
           </p>
           <Button size="sm" disabled={busy} onClick={connect}>{busy ? "Opening Google…" : "Grant access"}</Button>
         </div>

@@ -1,4 +1,5 @@
 import { clerkClient } from "@clerk/nextjs/server";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { db } from "./db";
 import {
   GOOGLE_CALENDAR_READ_SCOPES,
@@ -121,6 +122,13 @@ export async function calendarFeed(session: { userId: string; employeeId: string
     if (res.status === 401 || res.status === 403) return feed("needs_permission", { accountEmail });
     return feed("error", { accountEmail, message: "Google Calendar didn't respond. Try again in a moment." });
   } catch (err) {
+    // Clerk answers 4xx when it can't hand back a Google token (no refresh token, grant revoked or
+    // expired, account unlinked). Retrying won't help; the person has to grant access again.
+    if (isClerkAPIResponseError(err) && err.status >= 400 && err.status < 500) {
+      console.warn("calendar token unavailable", err.status, err.errors.map((e) => e.code).join(","));
+      const accountEmail = await googleAccountEmail(session.userId);
+      return feed("needs_permission", { accountEmail, message: "Your Google connection expired. Grant access again to show your calendar." });
+    }
     console.error("calendar feed failed", err);
     return feed("error", { message: "Couldn't load your calendar. Try again in a moment." });
   }
