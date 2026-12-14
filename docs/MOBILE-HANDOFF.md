@@ -401,3 +401,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-13 | X4 | No mobile change. New `/api/mcp` (MCP server for AI-assisted company setup, see `peoplehub/docs/MCP.md`). `POST /api/employees` now answers 409 `EMAIL_TAKEN` for a duplicate email (was 500); the mobile app doesn't create employees |
 | 2026-12-13 | T9 | No mobile change. M4 note: notifications are also emailed when `EMAIL_PROVIDER` is set |
 | 2026-12-13 | X5 | No mobile change. M4 email note: per-organization sender (web Settings), new permission `org.email` |
+| 2026-12-14 | X6 | No mobile change. New permission key `org.mcp` (M0: just another key in `permissions`); web-only MCP connection guide in Settings |
