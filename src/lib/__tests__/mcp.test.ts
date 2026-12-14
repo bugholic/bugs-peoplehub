@@ -261,11 +261,23 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
         primaryEmailAddressId: "e1",
         emailAddresses: [{ id: "e1", emailAddress: "Ravi@mcp.test", verification: { status: "verified" } }],
       });
+      // A plain employee has no org.mcp: refused, but the record is still linked.
+      await expect(resolveMcpSession("user_ravi")).rejects.toThrow(/Connect AI assistants \(MCP\)/);
+      const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
+      expect(ravi.clerkUserId).toBe("user_ravi");
+
+      // Granting org.mcp through a custom access role lets them connect.
+      await runAsOrganization(ORG, async () => {
+        const role = await db.accessRole.create({ data: { name: "AI setup", permissions: ["org.mcp"] } });
+        await db.employee.update({ where: { id: ravi.id }, data: { accessRoleId: role.id } });
+      });
+      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
+        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:member" }],
+      });
       const { session: s } = await resolveMcpSession("user_ravi");
       expect(s.role).toBe("EMPLOYEE");
-      const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
       expect(s.employeeId).toBe(ravi.id);
-      expect(ravi.clerkUserId).toBe("user_ravi");
+      expect(s.permissions).toContain("org.mcp");
     });
 
     it("needs the organization named when the user has several", async () => {

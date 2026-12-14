@@ -16,7 +16,7 @@
 
 1. **Auth.** Clerk is the OAuth authorization server. The client gets an access token for the user whose audience (`aud`) is this server's URL; `clerkInstrumentHandler` verifies it on every request (401 + `WWW-Authenticate: resource_metadata=...` otherwise). `discoverable: false`: even `tools/list` needs a token, so clients sign in on connect.
 2. **Organization.** OAuth tokens carry a user, not an active organization. `resolveMcpSession` lists the user's Clerk memberships: one membership is used automatically; with several, every tool takes an optional `organization` (name, slug or id) and refuses to guess.
-3. **Session.** `sessionForMember` (shared with the browser path in `src/lib/authz.ts`) links/provisions the Employee and computes permissions from the Clerk org role + custom access role, exactly as in the web app.
+3. **Session.** `sessionForMember` (shared with the browser path in `src/lib/authz.ts`) links/provisions the Employee and computes permissions from the Clerk org role + custom access role, exactly as in the web app. The caller must then hold **`org.mcp`** ("Connect AI assistants (MCP)", Roles & permissions; admins always have it), else every tool returns an `McpSessionError` telling them to ask an admin.
 4. **Execution.** Each tool runs inside `runAsSession(session, ...)` (AsyncLocalStorage: `getSession()` returns it and the tenant-scoped `db` is bound to its org), and writes go through the existing route handlers (`POST /api/departments`, `POST /api/employees`, ...). Permission checks, zod validation, duplicate rules, tenant scoping and side effects are therefore the API's own; the MCP layer adds only name -> id resolution and batching.
 
 ## Tools
@@ -40,7 +40,7 @@ Not done yet for the dev instance (`renewed-hawk-2097`): its authorization-serve
 
 ## Connecting a client
 
-The URL is shown, with a copy button, on **Settings -> Organization structure -> Set up with an AI assistant**.
+The URL and step-by-step guides (Claude, Claude Code, ChatGPT, Cursor, VS Code, other clients, access/security notes, troubleshooting) are on **Settings -> Organization structure -> AI assistant connection** (`src/app/(app)/settings/ai-assistant.tsx`), below Email notifications. The card is shown only with the `org.mcp` permission.
 
 - Claude (web/desktop): Settings -> Connectors -> Add custom connector -> paste `https://<host>/api/mcp` -> sign in. Claude's servers must be able to reach the URL, so use a deployed URL or a tunnel, not localhost.
 - Claude Code: `claude mcp add --transport http peoplehub https://<host>/api/mcp`, then `/mcp` to sign in.

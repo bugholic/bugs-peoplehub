@@ -1,6 +1,6 @@
 import { clerkClient } from "@clerk/nextjs/server";
 import { runAsOrganization } from "@/lib/db";
-import { sessionForMember } from "@/lib/authz";
+import { can, sessionForMember } from "@/lib/authz";
 import type { Session } from "@/lib/session";
 
 /** A Clerk organization the MCP caller belongs to. */
@@ -60,6 +60,12 @@ export async function resolveMcpSession(userId: string, wanted?: string | null):
   if (!session) {
     throw new McpSessionError(
       `You don't have an active employee profile in ${organization.name}. Ask an admin to check your record, or sign in to the web app once with a verified email.`,
+    );
+  }
+  // Connecting an assistant is itself a permission (Roles & permissions → "Connect AI assistants (MCP)"); admins always hold it.
+  if (!can(session, "org.mcp")) {
+    throw new McpSessionError(
+      `Your role in ${organization.name} doesn't allow connecting an AI assistant to PeopleHub. Ask an admin to turn on "Connect AI assistants (MCP)" for your role in Roles & permissions.`,
     );
   }
   return { session, organization, organizations };
