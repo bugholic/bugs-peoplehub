@@ -3,6 +3,7 @@ import { dbUnscoped } from "@/lib/db";
 import { requireSession, requirePermission, route, notFound, badRequest } from "@/lib/authz";
 import { ensureOrganization } from "@/lib/org";
 import { MAX_BANNER_BYTES, bannerKey, deleteObject, getObject, putObject, sniffImage } from "@/lib/storage";
+import { formatBytes } from "@/lib/upload-limits";
 
 /** Streams the active organization's banner to any member. The bucket stays private. */
 export const GET = route(async () => {
@@ -25,7 +26,10 @@ export const PUT = route(async (req) => {
 
   const file = (await req.formData().catch(() => null))?.get("file");
   if (!(file instanceof File)) throw badRequest('Send the image as multipart form field "file"');
-  if (file.size === 0 || file.size > MAX_BANNER_BYTES) throw badRequest("Banner must be between 1 byte and 5 MB", "BANNER_SIZE");
+  if (file.size === 0) throw badRequest("The banner file is empty", "BANNER_SIZE");
+  if (file.size > MAX_BANNER_BYTES) {
+    throw badRequest(`Banner is ${formatBytes(file.size)}; the maximum is ${formatBytes(MAX_BANNER_BYTES)}`, "BANNER_SIZE");
+  }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const type = sniffImage(bytes);

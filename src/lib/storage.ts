@@ -2,8 +2,7 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 
 /** Neon Object Storage bucket declared in neon.ts. */
 export const BUCKET = "assets";
-export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
-export const MAX_BANNER_BYTES = 5 * 1024 * 1024;
+export { MAX_PHOTO_BYTES, MAX_BANNER_BYTES } from "./upload-limits";
 
 // Credentials, endpoint and region come from the AWS_* vars `neon deploy` writes to .env.
 // Neon requires path-style addressing.
