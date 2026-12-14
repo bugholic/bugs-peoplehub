@@ -7,7 +7,7 @@ const sendMail = vi.fn(async () => ({}));
 const createTransport = vi.fn(() => ({ sendMail }));
 vi.mock("nodemailer", () => ({ createTransport, default: { createTransport } }));
 
-import { appOrigin, emailConfig, sendEmail } from "../email";
+import { appOrigin, emailConfig, formatFrom, sendEmail, trySendEmail } from "../email";
 import { notificationEmail } from "../email/templates";
 import { db, dbUnscoped } from "../db";
 import { notificationEmails } from "../notifications";
@@ -34,34 +34,42 @@ describe("emailConfig", () => {
 
 describe("sendEmail", () => {
   it("is a no-op returning false when email is off", async () => {
-    expect(await sendEmail(msg, {})).toBe(false);
+    expect(await sendEmail(msg, null)).toBe(false);
     expect(createTransport).not.toHaveBeenCalled();
   });
 
   it("sends over SMTP with the configured sender", async () => {
-    expect(await sendEmail(msg, SMTP)).toBe(true);
+    expect(await sendEmail(msg, emailConfig(SMTP))).toBe(true);
     expect(createTransport).toHaveBeenCalledWith({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: "hr@gmail.com", pass: "abcdefghijklmnop" } });
     expect(sendMail).toHaveBeenCalledWith({ from: "hr@gmail.com", ...msg });
   });
 
-  it("returns false instead of throwing when SMTP rejects it", async () => {
+  it("reports the reason instead of throwing when SMTP rejects it", async () => {
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     sendMail.mockRejectedValueOnce(new Error("535 Username and Password not accepted"));
-    expect(await sendEmail(msg, SMTP)).toBe(false);
+    expect(await trySendEmail(emailConfig(SMTP)!, msg)).toEqual({ ok: false, error: "535 Username and Password not accepted" });
   });
 
   it("posts to the Resend API", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status: 200 }));
-    expect(await sendEmail(msg, RESEND)).toBe(true);
+    expect(await sendEmail(msg, emailConfig(RESEND))).toBe(true);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe("https://api.resend.com/emails");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer re_test");
     expect(JSON.parse(init?.body as string)).toEqual({ from: "PeopleHub <hr@acme.com>", to: ["a@b.test"], subject: "Hi", html: "<p>Hi</p>", text: "Hi" });
 
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
-    fetch.mockResolvedValueOnce(new Response("domain not verified", { status: 403 }));
-    expect(await sendEmail(msg, RESEND)).toBe(false);
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify({ message: "The acme.com domain is not verified" }), { status: 403 }));
+    expect(await trySendEmail(emailConfig(RESEND)!, msg)).toEqual({ ok: false, error: "Resend refused it (403): The acme.com domain is not verified" });
     fetch.mockRestore();
+  });
+});
+
+describe("formatFrom", () => {
+  it("quotes the display name and drops characters that could break the header", () => {
+    expect(formatFrom("hr@acme.com", "Acme HR")).toBe('"Acme HR" <hr@acme.com>');
+    expect(formatFrom("hr@acme.com", 'Evil" <x@y.z>\r\nBcc: a@b')).toBe('"Evil x@y.zBcc: a@b" <hr@acme.com>');
+    expect(formatFrom("hr@acme.com", null)).toBe("hr@acme.com");
   });
 });
 

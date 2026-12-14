@@ -413,6 +413,33 @@ model Organization {
 }
 
 /**
+ * The organization's own outgoing email sender (src/lib/email/settings.ts), set on the Settings page.
+ * Without a row, notifications use the server default from env (EMAIL_PROVIDER), if any.
+ * `secret` (App Password / SMTP password / API key) is AES-256-GCM encrypted with SECRETS_KEY
+ * (src/lib/secrets.ts) and never leaves the server.
+ */
+model EmailSettings {
+  id             String    @id @default(cuid())
+  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String    @unique @default("")
+  // "gmail" | "smtp" | "resend"
+  provider       String
+  enabled        Boolean   @default(true)
+  fromName       String?
+  fromEmail      String
+  // smtp only (gmail uses fixed Google settings)
+  smtpHost       String?
+  smtpPort       Int?
+  smtpSecure     Boolean?
+  smtpUser       String?
+  secret         String
+  lastTestedAt   DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+/**
  * In-app notification for one employee (src/lib/notifications.ts). `type` is a
  * NotificationType string; `link` is an app path to open (e.g. "/leave?tab=Approvals").
  */
