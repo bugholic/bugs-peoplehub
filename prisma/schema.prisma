@@ -409,6 +409,9 @@ model Organization {
   timeZone  String   @default("Asia/Kolkata")
   // Week-off pattern (src/lib/week-off.ts): "0,6" = every Sunday and Saturday; a location can override it.
   weekOff   String   @default("0,6")
+  // Org-wide switch for the optional Google Calendar card on the home screen (src/lib/calendar.ts).
+  // Off: nobody is asked and Google is never called; each person's Employee.calendarOptIn is kept for when it's back on.
+  calendarEnabled Boolean @default(true)
   createdAt DateTime @default(now())
 }
 

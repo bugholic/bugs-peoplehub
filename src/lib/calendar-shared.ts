@@ -15,13 +15,14 @@ export const GOOGLE_CALENDAR_READ_SCOPES = [
 ];
 
 /**
+ * - `disabled`: an admin turned calendar access off for the organization (Settings); show nothing, offer nothing.
  * - `not_asked`: never asked; show the opt-in prompt and do not touch Google.
  * - `declined`: the person said no; show nothing (they can turn it on again).
  * - `needs_permission`: opted in, but Google hasn't granted the calendar scope (yet, or any more).
  * - `connected`: `events` holds the upcoming events.
  * - `error`: Google couldn't be reached; try again later.
  */
-export type CalendarStatus = "not_asked" | "declined" | "needs_permission" | "connected" | "error";
+export type CalendarStatus = "disabled" | "not_asked" | "declined" | "needs_permission" | "connected" | "error";
 
 export type CalendarEvent = {
   id: string;

@@ -2,18 +2,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const ORG = "org_test_calendar";
 let token: { token: string; scopes?: string[] } | null = null;
+let tokenError: Error | null = null;
 vi.mock("@clerk/nextjs/server", () => ({
   auth: async () => ({ orgId: ORG }),
   clerkClient: async () => ({
     users: {
-      getUserOauthAccessToken: async () => ({ data: token ? [token] : [] }),
+      getUserOauthAccessToken: async () => {
+        if (tokenError) throw tokenError;
+        return { data: token ? [token] : [] };
+      },
       getUser: async () => ({ externalAccounts: [{ provider: "oauth_google", emailAddress: "me@g.test" }] }),
     },
   }),
 }));
 
 import { db, dbUnscoped } from "../db";
-import { calendarFeed, hasCalendarScope, mapGoogleEvent, setCalendarOptIn } from "../calendar";
+import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
+import { calendarEnabledFor, calendarFeed, hasCalendarScope, mapGoogleEvent, setCalendarOptIn } from "../calendar";
 import { GOOGLE_CALENDAR_SCOPE } from "../calendar-shared";
 import { parseIsoDate } from "../dates";
 
@@ -69,7 +74,7 @@ describe("mapGoogleEvent", () => {
 describe.skipIf(!process.env.DATABASE_URL)("calendarFeed (against the DB)", () => {
   let employeeId: string;
   const fetchMock = vi.fn();
-  const session = () => ({ userId: "cal_user", employeeId });
+  const session = () => ({ userId: "cal_user", employeeId, organizationId: ORG });
 
   beforeAll(async () => {
     await dbUnscoped.employee.deleteMany({ where: { organizationId: ORG } });
@@ -115,5 +120,30 @@ describe.skipIf(!process.env.DATABASE_URL)("calendarFeed (against the DB)", () =
     expect((await calendarFeed(session())).status).toBe("needs_permission");
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }));
     expect((await calendarFeed(session())).status).toBe("error");
+  });
+
+  it("is disabled org-wide without touching Google, and keeps each person's choice for later", async () => {
+    await setCalendarOptIn(employeeId, true);
+    token = { token: "t", scopes: [GOOGLE_CALENDAR_SCOPE] };
+    await dbUnscoped.organization.upsert({ where: { id: ORG }, create: { id: ORG, name: "Cal", empPrefix: "C", calendarEnabled: false }, update: { calendarEnabled: false } });
+    try {
+      expect(await calendarEnabledFor(ORG)).toBe(false);
+      expect((await calendarFeed(session())).status).toBe("disabled");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect((await db.employee.findUnique({ where: { id: employeeId } }))?.calendarOptIn).toBe(true);
+    } finally {
+      await dbUnscoped.organization.delete({ where: { id: ORG } });
+    }
+    expect(await calendarEnabledFor(ORG)).toBe(true);
+  });
+
+  it("asks Google access again when Clerk can't return a token (4xx)", async () => {
+    await setCalendarOptIn(employeeId, true);
+    tokenError = new ClerkAPIResponseError("Unprocessable Entity", { data: [{ code: "oauth_token_retrieval_error", message: "x" }], status: 422 });
+    try {
+      expect(await calendarFeed(session())).toMatchObject({ status: "needs_permission", accountEmail: "me@g.test" });
+    } finally {
+      tokenError = null;
+    }
   });
 });

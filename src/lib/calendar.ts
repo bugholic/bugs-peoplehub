@@ -1,6 +1,6 @@
 import { clerkClient } from "@clerk/nextjs/server";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
-import { db } from "./db";
+import { db, dbUnscoped } from "./db";
 import {
   GOOGLE_CALENDAR_READ_SCOPES,
   GOOGLE_CALENDAR_SCOPE,
@@ -105,8 +105,15 @@ export async function fetchGoogleEvents(token: string, now = new Date()): Promis
   return { ok: true, events };
 }
 
+/** Whether the organization allows the calendar card at all (Settings → Google Calendar). No row yet = on. */
+export async function calendarEnabledFor(organizationId: string): Promise<boolean> {
+  const org = await dbUnscoped.organization.findUnique({ where: { id: organizationId }, select: { calendarEnabled: true } });
+  return org?.calendarEnabled ?? true;
+}
+
 /** The home-screen feed for the signed-in person. Never throws. */
-export async function calendarFeed(session: { userId: string; employeeId: string }): Promise<CalendarFeed> {
+export async function calendarFeed(session: { userId: string; employeeId: string; organizationId: string }): Promise<CalendarFeed> {
+  if (!(await calendarEnabledFor(session.organizationId))) return feed("disabled");
   const me = await db.employee.findUnique({ where: { id: session.employeeId }, select: { calendarOptIn: true } });
   if (me?.calendarOptIn == null) return feed("not_asked");
   if (me.calendarOptIn === false) return feed("declined");

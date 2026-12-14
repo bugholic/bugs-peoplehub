@@ -303,8 +303,9 @@ const listPermissions = tool({
 const updateOrganizationSettings = tool({
   name: "update_organization_settings",
   title: "Update organization settings",
-  description: "Set the organization's time zone and/or weekly-off pattern (locations can override both).",
-  input: z.object({ timeZone: timeZone.optional(), weekOff: weekOff.optional() }),
+  description:
+    "Set the organization's time zone and/or weekly-off pattern (locations can override both), and/or whether employees may show their Google Calendar on the home screen (calendarEnabled).",
+  input: z.object({ timeZone: timeZone.optional(), weekOff: weekOff.optional(), calendarEnabled: z.boolean().optional() }),
   annotations: { idempotentHint: true },
   run: async (body) => unwrap(await callRoute(organizationRoute.PATCH, { method: "PATCH", path: "/api/organization", body })),
 });
