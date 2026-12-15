@@ -1,6 +1,7 @@
 import { clerkClient } from "@clerk/nextjs/server";
 import { runAsOrganization } from "@/lib/db";
 import { can, sessionForMember } from "@/lib/authz";
+import { ApiError } from "@/lib/errors";
 import type { Session } from "@/lib/session";
 
 /** A Clerk organization the MCP caller belongs to. */
@@ -54,13 +55,24 @@ export async function organizationsFor(userId: string): Promise<OrgChoice[]> {
 export async function resolveMcpSession(userId: string, wanted?: string | null): Promise<{ session: Session; organization: OrgChoice; organizations: OrgChoice[] }> {
   const organizations = await organizationsFor(userId);
   const organization = pickOrganization(organizations, wanted);
-  const session = await runAsOrganization(organization.id, () =>
-    sessionForMember(userId, organization.id, organization.role, async () => (await clerkClient()).users.getUser(userId)),
-  );
+  let session: Session | null;
+  try {
+    session = await runAsOrganization(organization.id, () =>
+      sessionForMember(userId, organization.id, organization.role, async () => (await clerkClient()).users.getUser(userId)),
+    );
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "PLAN_LIMIT_REACHED") {
+      throw new McpSessionError(`${organization.name} has reached the active-employee limit of its PeopleHub plan. Ask the platform administrator to upgrade it.`);
+    }
+    throw e;
+  }
   if (!session) {
     throw new McpSessionError(
       `You don't have an active employee profile in ${organization.name}. Ask an admin to check your record, or sign in to the web app once with a verified email.`,
     );
+  }
+  if (!session.plan.active) {
+    throw new McpSessionError(`${organization.name}'s PeopleHub membership is deactivated or expired. Ask the platform administrator to renew it.`);
   }
   // Connecting an assistant is itself a permission (Roles & permissions → "Connect AI assistants (MCP)"); admins always hold it.
   if (!can(session, "org.mcp")) {

@@ -1,6 +1,7 @@
 import { clerkClient } from "@clerk/nextjs/server";
 import { dbUnscoped } from "./db";
 import { formatEmpCode, orgPrefix } from "./emp-code";
+import { ensureTrialSubscription } from "./subscription";
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "P2002";
 
@@ -12,12 +13,17 @@ export async function ensureOrganization(organizationId: string) {
   const clerk = await clerkClient();
   const org = await clerk.organizations.getOrganization({ organizationId });
   try {
-    return await dbUnscoped.organization.create({
+    const created = await dbUnscoped.organization.create({
       data: { id: organizationId, name: org.name, empPrefix: orgPrefix(org.name) },
     });
+    // Every organization starts on a trial plan unless the platform console has already assigned one.
+    await ensureTrialSubscription(organizationId);
+    return created;
   } catch (e) {
     if (!isUniqueViolation(e)) throw e; // a concurrent request registered it first
-    return dbUnscoped.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    const created = await dbUnscoped.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    await ensureTrialSubscription(organizationId);
+    return created;
   }
 }
 

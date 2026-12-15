@@ -8,17 +8,19 @@ import { CheckIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "@/components/i
 import { displayTimeZone, formatDate, formatDuration, formatMinutes, formatTime, parseIsoDate, todayIso } from "@/lib/dates";
 import { ANDROID_APK_URL } from "@/lib/mobile-app";
 import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
-import { CalendarIcon } from "@/components/icons";
+import { CalendarIcon, DownloadIcon } from "@/components/icons";
 import { ProfileCard, type MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
 
-type Me = { session: { name: string; permissions: string[] }; employee: MeEmployee | null };
+type MeShift = { name: string; startTime: string; endTime: string; minutes: number; endsAt: string };
+type Me = { session: { name: string; permissions: string[]; plan: { modules: string[] } }; employee: MeEmployee | null; shift: MeShift | null };
 type AttendanceDay = Omit<PunchLog, "remoteRequest"> & {
   status: string;
   remoteStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
 };
 type AttendanceToday = AttendanceDay | null;
-type Balance = { leaveTypeId: string; code: string; name: string; available: number; granted: number };
+type DepartmentMember = { id: string; name: string; photoUrl: string | null; designation: string | null; status: "IN" | "OUT" | "NOT_IN"; since: string | null };
+type DepartmentStatus = { department: { id: string; name: string } | null; members: DepartmentMember[] };
 type Holiday = { id: string; date: string; name: string };
 type LeaveRequest = {
   id: string;
@@ -32,13 +34,21 @@ type LeaveRequest = {
 type Regularization = { id: string; employee: { name: string; empCode: string }; date: string; checkIn: string; checkOut: string; reason: string };
 type RemoteRequest = { id: string; employee: { id: string; name: string }; date: string; checkIn: string; checkOut: string; workedMinutes: number };
 
-// A standard working day, used to fill the progress ring.
-const WORKDAY_MINUTES = 9 * 60;
+// Fills the progress ring when the organization has no shifts set up.
+const DEFAULT_WORKDAY_MINUTES = 9 * 60;
+
+/** Corner glow and status dot per state of the day. */
+const DAY_TONE = {
+  idle: { glow: "bg-primary/35", dot: "bg-white/30" },
+  working: { glow: "bg-emerald-500/40", dot: "animate-pulse bg-emerald-400" },
+  paused: { glow: "bg-amber-400/40", dot: "bg-amber-400" },
+  done: { glow: "bg-rose-500/40", dot: "bg-rose-400" },
+} as const;
 
 export default function DashboardPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [today, setToday] = useState<AttendanceToday>(null);
-  const [balances, setBalances] = useState<Balance[]>([]);
+  const [department, setDepartment] = useState<DepartmentStatus | null>(null);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>([]);
   const [pendingReg, setPendingReg] = useState<Regularization[]>([]);
@@ -57,21 +67,23 @@ export default function DashboardPage() {
       const month = todayIso().slice(0, 7);
       const year = Number(todayIso().slice(0, 4));
       const can = (p: string) => meRes.session.permissions.includes(p);
+      const modules = new Set(meRes.session.plan.modules);
+      const has = (m: string) => modules.has(m);
       const leaveApprover = can("leave.approve_team") || can("leave.approve_all");
       const regApprover = can("attendance.approve_team") || can("attendance.approve_all");
       const isHr = can("attendance.remote_approve");
 
-      const [attendance, bal, hol, leaveReqs, regReqs, remoteReqs] = await Promise.all([
-        apiFetch<{ days: AttendanceDay[] }>(`/api/attendance?month=${month}`),
-        apiFetch<{ balances: Balance[] }>("/api/leave/balances"),
-        apiFetch<{ items: Holiday[] }>(`/api/holidays?year=${year}`),
-        leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
-        regApprover ? apiFetch<{ items: Regularization[] }>("/api/attendance/regularizations?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
-        isHr ? apiFetch<{ items: RemoteRequest[] }>("/api/attendance/remote-requests?scope=all&status=PENDING") : Promise.resolve({ items: [] }),
+      const [attendance, dept, hol, leaveReqs, regReqs, remoteReqs] = await Promise.all([
+        has("attendance") ? apiFetch<{ days: AttendanceDay[] }>(`/api/attendance?month=${month}`) : Promise.resolve({ days: [] }),
+        has("attendance") ? apiFetch<DepartmentStatus>("/api/attendance/department", { cache: "no-store" }) : Promise.resolve(null),
+        has("leave") || has("attendance") ? apiFetch<{ items: Holiday[] }>(`/api/holidays?year=${year}`) : Promise.resolve({ items: [] }),
+        has("leave") && leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
+        has("attendance") && regApprover ? apiFetch<{ items: Regularization[] }>("/api/attendance/regularizations?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
+        has("attendance") && isHr ? apiFetch<{ items: RemoteRequest[] }>("/api/attendance/remote-requests?scope=all&status=PENDING") : Promise.resolve({ items: [] }),
       ]);
 
       setToday(attendance.days.find((d) => d.date === todayIso()) ?? null);
-      setBalances(bal.balances);
+      setDepartment(dept);
       setHolidays(hol.items.filter((h) => h.date >= todayIso()).slice(0, 5));
       setPendingLeave(leaveReqs.items);
       setPendingReg(regReqs.items);
@@ -155,6 +167,8 @@ export default function DashboardPage() {
 
   if (loading) return <Spinner />;
 
+  const has = (m: string) => me?.session.plan.modules.includes(m) ?? false;
+  const canExportAttendance = has("attendance") && !!me?.session.permissions.some((p) => p === "attendance.report_all" || p === "attendance.report_team");
   const pendingCount = pendingLeave.length + pendingReg.length + pendingRemote.length;
   const calendarShown = !!calendar.feed && calendar.feed.status !== "declined" && calendar.feed.status !== "disabled";
 
@@ -168,7 +182,21 @@ export default function DashboardPage() {
 
   return (
     <div>
-      <PageHeader title={`${greeting()}, ${me?.session.name.split(" ")[0]}`} description={todayFormatted()} />
+      <PageHeader
+        title={`${greeting()}, ${me?.session.name.split(" ")[0]}`}
+        description={todayFormatted()}
+        actions={
+          canExportAttendance && (
+            // This month's summary from the Team report (all employees with report_all, direct reports with report_team).
+            <Button asChild variant="secondary">
+              <a href={`/api/attendance/report?month=${todayIso().slice(0, 7)}&format=csv`}>
+                <DownloadIcon size={16} />
+                Download attendance CSV
+              </a>
+            </Button>
+          )
+        }
+      />
       {error && <div className="mb-5"><Alert>{error}</Alert></div>}
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -186,36 +214,9 @@ export default function DashboardPage() {
           />
         )}
 
-        <TodayCard today={today} busy={busy} notice={notice} onPunch={punch} />
+        {has("attendance") && <TodayCard today={today} shift={me?.shift ?? null} busy={busy} notice={notice} onPunch={punch} />}
 
-        <Card>
-          <CardTitle action={<Link href="/leave" className="text-[13px] font-semibold text-accent-foreground hover:underline">Apply</Link>}>
-            Leave balance
-          </CardTitle>
-          {balances.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No leave types set up yet.</p>
-          ) : (
-            <ul className="space-y-4">
-              {balances.map((b) => {
-                const pct = b.granted > 0 ? Math.min(100, (b.available / b.granted) * 100) : 0;
-                return (
-                  <li key={b.leaveTypeId}>
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-sm font-medium text-foreground/80">{b.name}</span>
-                      <span className="text-lg font-semibold tabular-nums text-foreground">
-                        {b.available}
-                        <span className="text-sm font-normal text-muted-foreground"> / {b.granted} days</span>
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
+        {(has("leave") || has("attendance")) && <DepartmentCard department={department} canApplyLeave={has("leave")} />}
 
         {pendingCount > 0 && (
           <Card className="lg:col-span-3">
@@ -270,30 +271,32 @@ export default function DashboardPage() {
 
         <CalendarCard calendar={calendar} className="lg:col-span-2" />
 
-        <Card className={calendarShown ? "" : "lg:col-span-3"}>
-          <CardTitle>Upcoming holidays</CardTitle>
-          {holidays.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No more holidays this year.</p>
-          ) : (
-            <ul className={calendarShown ? "space-y-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-5"}>
-              {holidays.map((h) => {
-                const d = parseIsoDate(h.date);
-                return (
-                  <li key={h.id} className="flex items-center gap-3 rounded-xl bg-muted p-2.5 ring-1 ring-inset ring-border">
-                    <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-lg bg-card leading-none ring-1 ring-border">
-                      <span className="text-[10px] font-semibold text-rose-500">{d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}</span>
-                      <span className="mt-0.5 text-lg font-semibold text-foreground">{d.getUTCDate()}</span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-foreground">{h.name}</span>
-                      <span className="block text-xs text-muted-foreground">{d.toLocaleString("en-GB", { weekday: "long", timeZone: "UTC" })}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
+        {has("leave") && (
+          <Card className={calendarShown ? "" : "lg:col-span-3"}>
+            <CardTitle>Upcoming holidays</CardTitle>
+            {holidays.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No more holidays this year.</p>
+            ) : (
+              <ul className={calendarShown ? "space-y-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-5"}>
+                {holidays.map((h) => {
+                  const d = parseIsoDate(h.date);
+                  return (
+                    <li key={h.id} className="flex items-center gap-3 rounded-xl bg-muted p-2.5 ring-1 ring-inset ring-border">
+                      <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-lg bg-card leading-none ring-1 ring-border">
+                        <span className="text-[10px] font-semibold text-rose-500">{d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}</span>
+                        <span className="mt-0.5 text-lg font-semibold text-foreground">{d.getUTCDate()}</span>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">{h.name}</span>
+                        <span className="block text-xs text-muted-foreground">{d.toLocaleString("en-GB", { weekday: "long", timeZone: "UTC" })}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        )}
 
         {ANDROID_APK_URL && (
           <Card>
@@ -315,11 +318,13 @@ export default function DashboardPage() {
 
 function TodayCard({
   today,
+  shift,
   busy,
   notice,
   onPunch,
 }: {
   today: AttendanceToday;
+  shift: MeShift | null;
   busy: string | null;
   notice: string | null;
   onPunch: (a: PunchAction) => void;
@@ -336,20 +341,28 @@ function TodayCard({
   // Closed sessions plus the open one, counted live so the ring moves.
   const openSeconds = onTheClock ? Math.max(0, Math.floor((now.getTime() - new Date(today!.openSince!).getTime()) / 1000)) : 0;
   const workedSeconds = (today?.workedMinutes ?? 0) * 60 + openSeconds;
-  const pct = Math.min(1, workedSeconds / (WORKDAY_MINUTES * 60));
+  const workdayMinutes = shift?.minutes ?? DEFAULT_WORKDAY_MINUTES;
+  const pct = Math.min(1, workedSeconds / (workdayMinutes * 60));
   const R = 52;
   const C = 2 * Math.PI * R;
   const sessionCount = today?.sessions.length ?? 0;
 
-  const state = onTheClock ? (sessionCount > 1 ? `On the clock · session ${sessionCount}` : "On the clock") : checkedOut ? "Checked out" : "Not checked in";
+  // Checked out before the shift ends = paused (they may check in again); after it ends = done for today.
+  // With no shift there's no end to go by, so checking out counts as paused. A new day has no log, so it's idle again.
+  const day = onTheClock ? "working" : !checkedOut ? "idle" : shift && now >= new Date(shift.endsAt) ? "done" : "paused";
+  const tone = DAY_TONE[day];
+  const state =
+    day === "working"
+      ? sessionCount > 1 ? `On the clock · session ${sessionCount}` : "On the clock"
+      : day === "paused" ? "Paused" : day === "done" ? "Checked out for today" : "Not checked in";
 
   return (
     <section className="relative overflow-hidden rounded-2xl bg-night p-6 text-white shadow-xs ring-1 ring-inset ring-white/5 sm:p-7 lg:col-span-2">
-      <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-primary/35 blur-3xl" />
+      <div aria-hidden className={`pointer-events-none absolute -right-16 -top-24 size-72 rounded-full blur-3xl transition-colors duration-700 ${tone.glow}`} />
       <div className="relative flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="flex items-center gap-2 text-sm text-white/60">
-            <span className={`size-2 rounded-full ${onTheClock ? "animate-pulse bg-emerald-400" : checkedOut ? "bg-marigold" : "bg-white/30"}`} />
+            <span className={`size-2 rounded-full ${tone.dot}`} />
             {state}
             {today?.workMode && (
               <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white/80 ring-1 ring-inset ring-white/15">
@@ -363,14 +376,22 @@ function TodayCard({
           <dl className="mt-6 flex gap-8 text-sm">
             <div>
               <dt className="text-white/50">First in</dt>
-              <dd className="mt-0.5 font-semibold tabular-nums">{formatTime(today?.checkIn ? new Date(today.checkIn) : null)}</dd>
+              <dd className="mt-0.5 font-semibold tabular-nums">{today?.checkIn ? formatTime(new Date(today.checkIn)) : "Not yet logged in"}</dd>
             </div>
-            <div>
-              <dt className="text-white/50">{onTheClock ? "In since" : "Last out"}</dt>
-              <dd className="mt-0.5 font-semibold tabular-nums">
-                {formatTime(onTheClock ? new Date(today!.openSince!) : today?.checkOut ? new Date(today.checkOut) : null)}
-              </dd>
-            </div>
+            {onTheClock ? (
+              <div>
+                <dt className="text-white/50">In since</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">{formatTime(new Date(today!.openSince!))}</dd>
+              </div>
+            ) : (
+              // Only once they've actually checked out.
+              checkedOut && (
+                <div>
+                  <dt className="text-white/50">Last out</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">{formatTime(new Date(today!.checkOut!))}</dd>
+                </div>
+              )
+            )}
           </dl>
 
           <div className="mt-6 flex flex-wrap gap-2">
@@ -422,11 +443,63 @@ function TodayCard({
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-lg font-semibold tabular-nums">{formatDuration(workedSeconds)}</span>
-            <span className="text-xs text-white/50">of {WORKDAY_MINUTES / 60}h today</span>
+            <span className="text-xs text-white/50">of {workdayMinutes % 60 ? formatMinutes(workdayMinutes) : `${workdayMinutes / 60}h`} today</span>
           </div>
         </div>
       </div>
     </section>
+  );
+}
+
+const STATUS: Record<DepartmentMember["status"], { label: string; dot: string }> = {
+  IN: { label: "Checked in", dot: "bg-emerald-500" },
+  OUT: { label: "Checked out", dot: "bg-marigold" },
+  NOT_IN: { label: "Not checked in", dot: "bg-muted-foreground/40" },
+};
+
+function DepartmentCard({ department, canApplyLeave }: { department: DepartmentStatus | null; canApplyLeave: boolean }) {
+  const members = department?.members ?? [];
+  const inCount = members.filter((m) => m.status === "IN").length;
+  return (
+    <Card className="flex flex-col">
+      {canApplyLeave && (
+        <Button asChild className="mb-5 w-full">
+          <Link href="/leave">
+            <CalendarIcon size={16} />
+            Apply for leave
+          </Link>
+        </Button>
+      )}
+      {department && (
+        <>
+          <CardTitle action={department.department && members.length > 0 ? <span className="text-xs text-muted-foreground">{inCount} of {members.length} in</span> : undefined}>
+            {department.department?.name ?? "Department"}
+          </CardTitle>
+          {!department.department ? (
+            <p className="text-sm text-muted-foreground">You aren&apos;t in a department yet.</p>
+          ) : members.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No one else is in your department.</p>
+          ) : (
+            <ul className="-mx-2 max-h-80 divide-y divide-border overflow-y-auto">
+              {members.map((m) => (
+                <li key={m.id} className="flex items-center gap-3 px-2 py-2.5">
+                  <Avatar name={m.name} photoUrl={m.photoUrl} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{m.name}</p>
+                    {m.designation && <p className="truncate text-xs text-muted-foreground">{m.designation}</p>}
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={`size-2 rounded-full ${STATUS[m.status].dot}`} />
+                    {STATUS[m.status].label}
+                    {m.since && <span className="tabular-nums">· {formatTime(new Date(m.since))}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 

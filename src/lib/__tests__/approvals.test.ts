@@ -25,6 +25,7 @@ import { canApproveFor, escalateStaleApprovals, onEmployeeChanged, resolveApprov
 import { assertCanApprove } from "../authz";
 import { defaultPermissions } from "../permissions";
 import type { Session } from "../session";
+import { ALL_MODULES } from "../plans";
 import { parseIsoDate, todayIso } from "../dates";
 
 describe("canApproveFor", () => {
@@ -69,6 +70,7 @@ const sessionFor = (employeeId: string, role: "MANAGER" | "EMPLOYEE"): Session =
   name: employeeId,
   accessRole: null,
   permissions: defaultPermissions(role),
+  plan: { planId: "plan_test", planName: "Test", status: "ACTIVE", active: true, modules: ALL_MODULES, maxEmployees: null, expiresAt: null },
 });
 
 // Needs a real Postgres (DATABASE_URL); skipped otherwise. Uses a throwaway org and cleans up after itself.

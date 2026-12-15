@@ -521,6 +521,95 @@ model AttendanceEdit {
   @@index([organizationId])
 }
 
+enum SubscriptionStatus {
+  ACTIVE
+  DEACTIVATED
+}
+
+enum SubscriptionEventType {
+  ACTIVATED
+  RENEWED
+  EXTENDED
+  PLAN_CHANGED
+  DEACTIVATED
+  REACTIVATED
+  NOTE
+}
+
+/**
+ * A sellable plan, defined once for the whole product (not tenant-owned). `modules` holds
+ * keys from src/lib/plans.ts#PLAN_MODULES; `maxEmployees` is the active-employee cap
+ * (null = unlimited). Managed from the platform console (/platform), never from an org.
+ */
+model Plan {
+  id           String         @id @default(cuid())
+  // Stable machine name ("trial", "starter", ...); the trial plan is found by this.
+  slug         String         @unique
+  name         String
+  description  String?
+  price        Decimal        @default(0) @db.Decimal(10, 2)
+  currency     String         @default("INR")
+  durationDays Int            @default(30)
+  modules      String[]
+  maxEmployees Int?
+  active       Boolean        @default(true)
+  sortOrder    Int            @default(0)
+  subscriptions Subscription[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+/**
+ * One subscription per tenant organization. `expiresAt` null = never expires. Access is
+ * allowed while status is ACTIVE and the expiry (if any) is in the future; see
+ * src/lib/subscription.ts#toPlanAccess. Platform-managed, so not tenant-scoped in db.ts.
+ */
+model Subscription {
+  id               String             @id @default(cuid())
+  organizationId   String             @unique
+  planId           String
+  plan             Plan               @relation(fields: [planId], references: [id])
+  status           SubscriptionStatus @default(ACTIVE)
+  startsAt         DateTime           @default(now())
+  expiresAt        DateTime?
+  activatedAt      DateTime?
+  deactivatedAt    DateTime?
+  paymentReference String?
+  notes            String?
+  events           SubscriptionEvent[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([status])
+  @@index([expiresAt])
+}
+
+/**
+ * Append-only audit ledger for subscription changes (activate, renew, extend, change plan,
+ * deactivate, reactivate), recording who acted and the payment details entered.
+ */
+model SubscriptionEvent {
+  id               String                @id @default(cuid())
+  subscriptionId   String
+  subscription     Subscription          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  organizationId   String
+  type             SubscriptionEventType
+  fromPlanId       String?
+  toPlanId         String?
+  fromExpiresAt    DateTime?
+  toExpiresAt      DateTime?
+  amount           Decimal?              @db.Decimal(10, 2)
+  currency         String?
+  paymentReference String?
+  notes            String?
+  actorId          String
+  actorEmail       String
+  createdAt        DateTime              @default(now())
+
+  @@index([subscriptionId, createdAt])
+  @@index([organizationId])
+}
+
 /**
  * Extended profile, one row per employee, kept apart from Employee so the directory and the many
  * queries that load employees never touch it. Enum-like columns are validated in

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { db, dbUnscoped } from "@/lib/db";
 import { requireSession, route } from "@/lib/authz";
 import { employeeTimeZone } from "@/lib/timezone";
-import { toIsoDate } from "@/lib/dates";
+import { todayIso, toIsoDate } from "@/lib/dates";
+import { scheduledMinutes, shiftWindow } from "@/lib/shifts";
 
 export const GET = route(async () => {
   const session = await requireSession();
@@ -21,6 +22,7 @@ export const GET = route(async () => {
       designation: { select: { id: true, name: true } },
       location: { select: { id: true, name: true } },
       reportingManagerId: true,
+      shift: { select: { name: true, startTime: true, endTime: true } },
       // Your own manager is always visible to you (L1, see src/lib/visibility.ts).
       reportingManager: {
         select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true, designation: { select: { name: true } } },
@@ -28,10 +30,21 @@ export const GET = route(async () => {
       _count: { select: { reportees: { where: { status: "ACTIVE" } } } },
     },
   });
-  const [org, timeZone] = await Promise.all([
+  const [org, timeZone, defaultShift] = await Promise.all([
     dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { bannerUrl: true, timeZone: true } }),
     employeeTimeZone(session.employeeId),
+    row?.shift ? null : db.shift.findFirst({ where: { isDefault: true }, select: { name: true, startTime: true, endTime: true } }),
   ]);
+  // Their own shift, else the organization's default; null when the org has no shifts.
+  const s = row?.shift ?? defaultShift;
+  const shift = s && {
+    name: s.name,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    minutes: scheduledMinutes(s),
+    // When today's shift ends (in their zone), so the dashboard can tell a break from done-for-the-day.
+    endsAt: shiftWindow(s, todayIso(new Date(), timeZone), timeZone).end.toISOString(),
+  };
   let employee = null;
   if (row) {
     const { _count, reportingManager: m, joinDate, ...rest } = row;
@@ -53,6 +66,7 @@ export const GET = route(async () => {
     employee,
     // timeZone: the signed-in person's zone (their location's, else the org's); use it to show times and "today".
     timeZone,
+    shift,
     organization: { bannerUrl: org?.bannerUrl ?? null, timeZone: org?.timeZone ?? timeZone },
   });
 });

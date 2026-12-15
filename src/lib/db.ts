@@ -47,6 +47,9 @@ type Json = Record<string, unknown>;
 const withOrg = (data: unknown, organizationId: string) =>
   Array.isArray(data) ? data.map((d) => ({ ...d, organizationId })) : { ...(data as Json), organizationId };
 
+// Platform-owned tables: keyed by Clerk org id or globally, never tenant-stamped. Use dbUnscoped.
+const PLATFORM_MODELS = new Set(["Organization", "Plan", "Subscription", "SubscriptionEvent"]);
+
 /**
  * Tenant-scoped client. Every model carries `organizationId`; this extension
  * reads the active Clerk org on each query, ANDs it into every read/update/delete
@@ -61,8 +64,8 @@ export const db = dbUnscoped.$extends({
   query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
-        // The Organization registry is keyed by the Clerk org id itself, not tenant-owned rows.
-        if (model === "Organization") throw new ApiError(500, "UNSCOPED_QUERY", "Use dbUnscoped for Organization");
+        // The Organization registry and platform billing tables are not tenant-owned rows.
+        if (PLATFORM_MODELS.has(model)) throw new ApiError(500, "UNSCOPED_QUERY", `Use dbUnscoped for ${model}`);
         const organizationId = await activeOrgId();
         const a = (args ?? {}) as Json;
 
