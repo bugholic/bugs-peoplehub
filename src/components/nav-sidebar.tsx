@@ -35,7 +35,7 @@ type NavLink = { href: string; label: string; icon: LucideIcon };
 const LINKS: NavLink[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/employees", label: "Employees", icon: Users },
-  { href: "/org-chart", label: "Org chart", icon: Network },
+  { href: "/org-chart", label: "Organization Chart", icon: Network },
   { href: "/leave", label: "Leave", icon: CalendarDays },
   { href: "/attendance", label: "Attendance", icon: Clock },
 ];

@@ -949,7 +949,7 @@ paths:
   /api/org-chart:
     get:
       tags: [Employees]
-      summary: Flat list of active employees with their manager, for rendering an org chart
+      summary: Flat list of active employees with their manager, for rendering an Organization Chart
       description: "Visibility is L1 (one level): without an organization-wide permission (employees.view_all, or any *_all / employees.edit-type HR permission) the caller sees only themselves, their reporting manager and their direct reports. With E1 -> E2 -> E3, E1 sees E2 but not E3. scope tells which view was returned; managerId links to anyone outside the set are null (they become roots)."
       responses:
         "200":

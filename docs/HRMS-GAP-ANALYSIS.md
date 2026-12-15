@@ -4,7 +4,7 @@ _Written 2026-11-26. Compares PeopleHub (web `peoplehub/` + Expo `mobile/`) agai
 _The work plan and progress for these items is tracked in [`TODO.md`](./TODO.md)._
 
 ## What exists today
-- **Core HR**: employee directory, profile, photo, org chart, departments / designations / locations, multi-tenant orgs (Clerk), employee codes.
+- **Core HR**: employee directory, profile, photo, Organization Chart, departments / designations / locations, multi-tenant orgs (Clerk), employee codes.
 - **Leave**: leave types, per-year balances, apply / approve / reject / cancel, half days, holiday calendar (per location).
 - **Attendance**: check-in/out with multiple sessions per day, office geofence, remote-work approval, regularization, month calendar, team report + CSV.
 - **Access control**: custom access roles with team- and org-scoped permissions (`src/lib/permissions.ts`).

@@ -143,7 +143,7 @@ export default function OrgChartPage() {
   return (
     <div>
       <PageHeader
-        title="Org chart"
+        title="Organization Chart"
         description={
           !tree
             ? undefined

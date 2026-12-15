@@ -83,7 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL)("L1 visibility (against the DB)", () 
     expect(await ids(as(e3, ["employees.view_all"]))).toBe("all");
   });
 
-  it("org chart: E1 sees E2 but not E3, and E2's link to E1's manager is cut", async () => {
+  it("Organization Chart: E1 sees E2 but not E3, and E2's link to E1's manager is cut", async () => {
     viewer = as(e1, defaultPermissions("MANAGER"));
     const { body } = await json(await orgChart(new Request("http://t/api/org-chart"), undefined));
     expect(body.scope).toBe("team");
@@ -94,7 +94,7 @@ describe.skipIf(!process.env.DATABASE_URL)("L1 visibility (against the DB)", () 
     expect(byId.get(e2)).toBe(e1);
   });
 
-  it("org chart: HR sees the whole organization", async () => {
+  it("Organization Chart: HR sees the whole organization", async () => {
     viewer = as(e3, ["employees.view_all"]);
     const { body } = await json(await orgChart(new Request("http://t/api/org-chart"), undefined));
     expect(body.scope).toBe("organization");

@@ -10,7 +10,7 @@ import type { Session } from "./session";
  * The reporting hierarchy is visible one level in each direction only: a person sees
  * themselves, their reporting manager and their direct reports. With E1 -> E2 -> E3
  * (E1 manages E2, E2 manages E3), E1 sees E2 but not E3, and E3 sees E2 but not E1.
- * Applies to the org chart, the directory, profiles and every "reporting manager" link.
+ * Applies to the Organization Chart, the directory, profiles and every "reporting manager" link.
  *
  * Holders of an organization-wide permission (HR, admins) see everyone: their job
  * needs the whole organization, so `employees.view_all` doesn't have to be ticked on
