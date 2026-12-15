@@ -239,13 +239,13 @@ export function Table({ head, children, minWidth = 560 }: { head: ReactNode[]; c
         <TableHeader className="bg-muted/50">
           <TableRow className="hover:bg-transparent">
             {head.map((h, i) => (
-              <TableHead key={i} className="h-10 px-5 text-muted-foreground">
+              <TableHead key={i} className={cn("h-10 px-5 text-muted-foreground", h === "" && "w-px")}>
                 {h}
               </TableHead>
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody className="[&_td]:align-middle">{children}</TableBody>
+        <TableBody className="[&_td]:align-middle [&_td:has(button)]:whitespace-nowrap">{children}</TableBody>
       </UiTable>
     </UiCard>
   );

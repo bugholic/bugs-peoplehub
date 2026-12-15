@@ -556,49 +556,57 @@ function RemoteWorkTab({ isHr, myId }: { isHr: boolean; myId?: string }) {
           No remote work requests
         </EmptyState>
       ) : (
-        <div className="space-y-3">
+        <Table
+          head={[...(scope === "all" ? ["Employee"] : []), "Date", "Time", "Worked", "Location", "Status", ""]}
+          minWidth={scope === "all" ? 900 : 720}
+        >
           {items.map((r) => (
-            <Card key={r.id} className="flex flex-wrap items-center gap-4 p-4 sm:p-4">
-              {scope === "all" && <Avatar name={r.employee.name} />}
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-foreground">
-                  {scope === "all" ? r.employee.name : formatDate(r.date)}
-                  {scope === "all" && <span className="font-normal text-muted-foreground"> for {formatDate(r.date)}</span>}
-                </p>
-                <p className="text-[13px] text-muted-foreground">
-                  <span className="tabular-nums text-foreground/80">
-                    {formatTime(new Date(r.checkIn))}–{formatTime(new Date(r.checkOut))}
-                  </span>{" "}
-                  · {formatMinutes(r.workedMinutes)} worked
-                  {r.latitude !== null && r.longitude !== null && (
+            <tr key={r.id} className="hover:bg-muted">
+              {scope === "all" && (
+                <td className="px-5 py-3">
+                  <span className="flex items-center gap-3 font-semibold text-foreground">
+                    <Avatar name={r.employee.name} />
+                    {r.employee.name}
+                  </span>
+                </td>
+              )}
+              <td className="px-5 py-3 font-medium text-foreground">{formatDate(r.date)}</td>
+              <td className="px-5 py-3 tabular-nums text-foreground/80">
+                {formatTime(new Date(r.checkIn))}–{formatTime(new Date(r.checkOut))}
+              </td>
+              <td className="px-5 py-3 tabular-nums text-foreground/80">{formatMinutes(r.workedMinutes)}</td>
+              <td className="px-5 py-3">
+                {r.latitude !== null && r.longitude !== null ? (
+                  <a href={mapLink(r.latitude, r.longitude)} target="_blank" rel="noreferrer" className="font-medium text-accent-foreground hover:underline">
+                    Check-in location
+                  </a>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </td>
+              <td className="px-5 py-3">
+                <Badge status={r.status} />
+                {r.approver && <span className="mt-0.5 block text-[12px] text-muted-foreground">by {r.approver.name}</span>}
+              </td>
+              <td className="px-5 py-3">
+                <div className="flex justify-end gap-2">
+                  {scope === "all" && r.status === "PENDING" && r.employee.id !== myId && (
                     <>
-                      {" · "}
-                      <a href={mapLink(r.latitude, r.longitude)} target="_blank" rel="noreferrer" className="font-medium text-accent-foreground hover:underline">
-                        Check-in location
-                      </a>
+                      <Button size="sm" variant="secondary" disabled={busy === r.id} onClick={() => decide(r.id, "reject")}>
+                        <XIcon size={14} />
+                        Reject
+                      </Button>
+                      <Button size="sm" disabled={busy === r.id} onClick={() => decide(r.id, "approve")}>
+                        <CheckIcon size={14} />
+                        Approve
+                      </Button>
                     </>
                   )}
-                  {r.approver && ` · ${r.status.toLowerCase()} by ${r.approver.name}`}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge status={r.status} />
-                {scope === "all" && r.status === "PENDING" && r.employee.id !== myId && (
-                  <>
-                    <Button size="sm" variant="secondary" disabled={busy === r.id} onClick={() => decide(r.id, "reject")}>
-                      <XIcon size={14} />
-                      Reject
-                    </Button>
-                    <Button size="sm" disabled={busy === r.id} onClick={() => decide(r.id, "approve")}>
-                      <CheckIcon size={14} />
-                      Approve
-                    </Button>
-                  </>
-                )}
-              </div>
-            </Card>
+                </div>
+              </td>
+            </tr>
           ))}
-        </div>
+        </Table>
       )}
     </div>
   );

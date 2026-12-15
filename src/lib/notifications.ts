@@ -29,6 +29,8 @@ export const NOTIFICATION_TYPES = [
   "ATTENDANCE_AUTO_CLOSED",
   "ATTENDANCE_MISSING",
   "ATTENDANCE_EDITED",
+  "SHIFT_STARTING",
+  "SHIFT_ENDING",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
