@@ -237,6 +237,9 @@ export const organizationSettingsSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
+// Organization profile (Organization management page): the display name, mirrored to the Clerk organization.
+export const organizationProfileSchema = z.object({ name: z.string().trim().min(2, "Enter at least 2 characters").max(100) }).strict();
+
 // Organization email sender (src/lib/email/settings.ts). Secrets may be omitted to keep the saved one.
 const senderFields = {
   enabled: z.boolean().default(true),
