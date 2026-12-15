@@ -175,7 +175,7 @@ input[type="month"] {
   }
 }
 
-/* Org chart: top-down tree. Each <li> draws the elbow connecting it to its siblings'
+/* Organization Chart: top-down tree. Each <li> draws the elbow connecting it to its siblings'
    horizontal rail (::before = left half, ::after = right half + drop into the card);
    each nested <ul> draws the stem down from its parent card. */
 .org-tree {

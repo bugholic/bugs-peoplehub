@@ -1,5 +1,5 @@
 $kind: http-request
-name: Flat list of active employees with their manager, for rendering an org chart
+name: Flat list of active employees with their manager, for rendering an Organization Chart
 description: ""
 url: "{{baseUrl}}/api/org-chart"
 method: GET
