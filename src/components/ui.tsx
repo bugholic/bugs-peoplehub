@@ -207,10 +207,11 @@ export function Alert({ kind = "error", children }: { kind?: "error" | "success"
   );
 }
 
-export function EmptyState({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
+export function EmptyState({ children, hint, align = "center" }: { children: ReactNode; hint?: ReactNode; align?: "center" | "left" }) {
+  const left = align === "left";
   return (
-    <Empty className="border border-dashed py-10">
-      <EmptyHeader>
+    <Empty className={left ? "items-start justify-start border border-dashed py-10 text-left" : "border border-dashed py-10"}>
+      <EmptyHeader className={left ? "items-start" : undefined}>
         <EmptyMedia variant="icon">
           <Inbox />
         </EmptyMedia>
