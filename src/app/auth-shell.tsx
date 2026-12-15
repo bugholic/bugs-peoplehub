@@ -8,7 +8,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="relative hidden overflow-hidden bg-night p-12 text-white lg:flex lg:flex-col">
-        <Logo />
+        <Logo tone="on-dark" />
         <div aria-hidden className="pointer-events-none absolute -right-24 top-1/4 size-[420px] rounded-full bg-primary/40 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute -bottom-20 left-10 size-64 rounded-full bg-marigold/25 blur-3xl" />
 

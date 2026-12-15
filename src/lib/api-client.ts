@@ -35,10 +35,30 @@ const TTL_RULES: [RegExp, number][] = [
 const DEFAULT_TTL = 15_000;
 const ttlFor = (url: string) => TTL_RULES.find(([re]) => re.test(url))?.[1] ?? DEFAULT_TTL;
 
-function dropCache() {
+// Stale-while-revalidate: a write (or another tab's write) only marks entries stale (expires = 0), it doesn't
+// delete them. apiFetch still refetches stale entries, but peekApiCache() can hand a page the last-known data
+// synchronously on mount so navigating between pages never flashes a spinner. Only a scope change (other
+// user/org) hard-clears, so stale data can never cross tenants.
+function dropCache(hard = false) {
   generation++;
-  store.clear();
+  if (hard) {
+    store.clear();
+    snapshots.clear();
+  } else {
+    for (const e of store.values()) e.expires = 0;
+  }
   inflight.clear();
+}
+
+// Per-tab page snapshots for pages that derive state from several requests (e.g. the dashboard). Survive
+// unmount/remount across soft navigations, cleared only when the user/org scope changes.
+const snapshots = new Map<string, unknown>();
+export const getSnapshot = <T>(key: string) => snapshots.get(key) as T | undefined;
+export const setSnapshot = (key: string, value: unknown) => void snapshots.set(key, value);
+
+/** Last-known response for a GET url (fresh or stale), synchronously; undefined if never fetched in this scope. */
+export function peekApiCache<T = unknown>(url: string): T | undefined {
+  return store.get(url)?.data as T | undefined;
 }
 
 // The cache is per tab, so a write in one tab (e.g. assigning a reporting manager) used to leave
@@ -49,8 +69,8 @@ peers?.addEventListener("message", (e) => {
   if (e.data === "invalidate") dropCache();
 });
 
-export function invalidateApiCache() {
-  dropCache();
+export function invalidateApiCache(hard = false) {
+  dropCache(hard);
   peers?.postMessage("invalidate");
 }
 
@@ -58,7 +78,7 @@ export function invalidateApiCache() {
 export function setApiCacheScope(next: string) {
   if (scope !== next) {
     scope = next;
-    invalidateApiCache();
+    invalidateApiCache(true);
   }
 }
 

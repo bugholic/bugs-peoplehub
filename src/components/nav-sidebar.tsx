@@ -63,16 +63,26 @@ const ROLE_LABEL = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee" } 
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
+/**
+ * PeopleHub brand: the text-free mark plus a live "PeoplesHub" wordmark that fills the available width.
+ * `mark-light` (navy/gradient) is for light surfaces, `mark-dark` (white) for dark ones.
+ * tone="auto" follows the theme (`dark:` variant); tone="on-dark" is for surfaces that are dark in both themes.
+ * The wordmark is hidden when `compact` or when the sidebar rail is collapsed (`group-data-[collapsible=icon]`), leaving the mark.
+ */
+export function Logo({ className, compact, tone = "auto" }: { className?: string; compact?: boolean; tone?: "auto" | "on-dark" }) {
+  const onDark = tone === "on-dark";
+  // Static brand art at fixed heights; next/image adds nothing here.
+  /* eslint-disable @next/next/no-img-element */
   return (
-    <div className={cn("flex items-center gap-2.5", className)}>
-      <span className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary">
-        <span className="absolute left-1.5 top-1.5 size-2 rounded-full bg-marigold" />
-        <span className="absolute bottom-1.5 right-1.5 size-3 rounded-full bg-white/90" />
+    <div className={cn("flex w-full items-center gap-3", className)}>
+      <img src="/brand/mark-light.png" alt="" width={235} height={192} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "hidden" : "dark:hidden")} />
+      <img src="/brand/mark-dark.png" alt="" width={252} height={192} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "" : "hidden dark:block")} />
+      <span className={cn("min-w-0 flex-1 truncate text-2xl font-bold leading-none tracking-tight", onDark && "text-white", compact ? "hidden" : "group-data-[collapsible=icon]:hidden")}>
+        Peoples<span className="bg-linear-to-r from-[#8b3cff] to-[#00b4ff] bg-clip-text text-transparent">Hub</span>
       </span>
-      {!compact && <span className="truncate text-base font-semibold tracking-tight">PeopleHub</span>}
     </div>
   );
+  /* eslint-enable @next/next/no-img-element */
 }
 
 function NavGroup({ label, links, pathname }: { label: string; links: NavLink[]; pathname: string }) {
@@ -156,8 +166,8 @@ export function AppSidebar({ session }: { session: Session }) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild>
-              <Link href="/dashboard">
+            <SidebarMenuButton size="lg" asChild className="h-14">
+              <Link href="/dashboard" aria-label="PeopleHub home">
                 <Logo />
               </Link>
             </SidebarMenuButton>

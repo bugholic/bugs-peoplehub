@@ -250,7 +250,7 @@ export default function EmployeeDetailPage() {
         {/* relative: paints above the positioned banner; only the avatar overlaps it, the text stays below on bg-card */}
         <div className="relative flex flex-wrap items-end justify-between gap-4 px-6 pb-6">
           <div className="flex items-start gap-4">
-            <Avatar name={fullName} size="xl" className="-mt-10 ring-4 ring-card" photoUrl={employee.photoUrl} />
+            <Avatar name={fullName} size="xl" className="-mt-10 bg-card ring-4 ring-card" photoUrl={employee.photoUrl} />
             <div className="pt-3">
               <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{fullName}</h1>
               <p className="text-foreground/80">

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch, errorMessage } from "@/lib/api-client";
+import { apiFetch, errorMessage, getSnapshot, setSnapshot } from "@/lib/api-client";
 import { Alert, Avatar, Button, Card, CardTitle, PageHeader, Spinner } from "@/components/ui";
 import { CheckIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "@/components/icons";
 import { displayTimeZone, formatDate, formatDuration, formatMinutes, formatTime, parseIsoDate, todayIso } from "@/lib/dates";
@@ -45,16 +45,29 @@ const DAY_TONE = {
   done: { glow: "bg-rose-500/40", dot: "bg-rose-400" },
 } as const;
 
+type DashboardSnapshot = {
+  me: Me;
+  today: AttendanceToday;
+  department: DepartmentStatus | null;
+  holidays: Holiday[];
+  pendingLeave: LeaveRequest[];
+  pendingReg: Regularization[];
+  pendingRemote: RemoteRequest[];
+};
+const SNAPSHOT_KEY = "dashboard";
+
 export default function DashboardPage() {
-  const [me, setMe] = useState<Me | null>(null);
-  const [today, setToday] = useState<AttendanceToday>(null);
-  const [department, setDepartment] = useState<DepartmentStatus | null>(null);
-  const [holidays, setHolidays] = useState<Holiday[]>([]);
-  const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>([]);
-  const [pendingReg, setPendingReg] = useState<Regularization[]>([]);
-  const [pendingRemote, setPendingRemote] = useState<RemoteRequest[]>([]);
+  // Last-known data from a previous visit (stale-while-revalidate): render it immediately, refresh behind it.
+  const [snap] = useState(() => getSnapshot<DashboardSnapshot>(SNAPSHOT_KEY));
+  const [me, setMe] = useState<Me | null>(snap?.me ?? null);
+  const [today, setToday] = useState<AttendanceToday>(snap?.today ?? null);
+  const [department, setDepartment] = useState<DepartmentStatus | null>(snap?.department ?? null);
+  const [holidays, setHolidays] = useState<Holiday[]>(snap?.holidays ?? []);
+  const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>(snap?.pendingLeave ?? []);
+  const [pendingReg, setPendingReg] = useState<Regularization[]>(snap?.pendingReg ?? []);
+  const [pendingRemote, setPendingRemote] = useState<RemoteRequest[]>(snap?.pendingRemote ?? []);
   const [notice, setNotice] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!snap);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const calendar = useCalendarFeed();
@@ -82,13 +95,23 @@ export default function DashboardPage() {
         has("attendance") && isHr ? apiFetch<{ items: RemoteRequest[] }>("/api/attendance/remote-requests?scope=all&status=PENDING") : Promise.resolve({ items: [] }),
       ]);
 
-      setToday(attendance.days.find((d) => d.date === todayIso()) ?? null);
-      setDepartment(dept);
-      setHolidays(hol.items.filter((h) => h.date >= todayIso()).slice(0, 5));
-      setPendingLeave(leaveReqs.items);
-      setPendingReg(regReqs.items);
-      // HR can't decide their own remote day, so keep it out of their queue.
-      setPendingRemote(remoteReqs.items.filter((r) => r.employee.id !== meRes.employee?.id));
+      const next: DashboardSnapshot = {
+        me: meRes,
+        today: attendance.days.find((d) => d.date === todayIso()) ?? null,
+        department: dept,
+        holidays: hol.items.filter((h) => h.date >= todayIso()).slice(0, 5),
+        pendingLeave: leaveReqs.items,
+        pendingReg: regReqs.items,
+        // HR can't decide their own remote day, so keep it out of their queue.
+        pendingRemote: remoteReqs.items.filter((r) => r.employee.id !== meRes.employee?.id),
+      };
+      setSnapshot(SNAPSHOT_KEY, next);
+      setToday(next.today);
+      setDepartment(next.department);
+      setHolidays(next.holidays);
+      setPendingLeave(next.pendingLeave);
+      setPendingReg(next.pendingReg);
+      setPendingRemote(next.pendingRemote);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

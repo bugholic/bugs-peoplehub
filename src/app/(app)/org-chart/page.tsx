@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import Link from "next/link";
-import { apiFetch, errorMessage } from "@/lib/api-client";
+import { apiFetch, errorMessage, peekApiCache } from "@/lib/api-client";
 import { Alert, Avatar, Button, PageHeader, Spinner, cx } from "@/components/ui";
 import { ChevronLeftIcon, FocusIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
@@ -41,12 +41,35 @@ function walk(roots: Tree[], targetId: string | undefined) {
 
 const ZOOM_STEPS = [0.5, 0.65, 0.8, 1, 1.15];
 
+type Chart = { nodes: Node[]; scope: "organization" | "team" };
+type MeRes = { session: { employeeId: string } };
+
+function derive(chart: Chart, me: MeRes) {
+  const roots = buildTree(chart.nodes);
+  const { parents, managersAbove, depthOf } = walk(roots, me.session.employeeId);
+  // Open the top two levels and the path down to the viewer; fold the rest so wide orgs stay readable.
+  const keepOpen = new Set(managersAbove);
+  return {
+    roots,
+    collapsed: new Set(parents.filter((id) => (depthOf.get(id) ?? 0) >= 2 && !keepOpen.has(id))),
+    meId: me.session.employeeId,
+    total: chart.nodes.length,
+    scope: chart.scope,
+  };
+}
+
 export default function OrgChartPage() {
-  const [tree, setTree] = useState<Tree[] | null>(null);
-  const [total, setTotal] = useState(0);
-  const [scope, setScope] = useState<"organization" | "team">("organization");
-  const [meId, setMeId] = useState<string | undefined>();
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Seed from the client cache (stale-while-revalidate) so revisiting doesn't flash the loading state.
+  const [seed] = useState(() => {
+    const chart = peekApiCache<Chart>("/api/org-chart");
+    const me = peekApiCache<MeRes>("/api/me");
+    return chart && me ? derive(chart, me) : null;
+  });
+  const [tree, setTree] = useState<Tree[] | null>(seed?.roots ?? null);
+  const [total, setTotal] = useState(seed?.total ?? 0);
+  const [scope, setScope] = useState<"organization" | "team">(seed?.scope ?? "organization");
+  const [meId, setMeId] = useState<string | undefined>(seed?.meId);
+  const [collapsed, setCollapsed] = useState<Set<string>>(seed?.collapsed ?? new Set());
   const [zoom, setZoom] = useState(3); // index into ZOOM_STEPS (100%)
   const [error, setError] = useState<string | null>(null);
 
@@ -54,20 +77,18 @@ export default function OrgChartPage() {
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   useEffect(() => {
-    Promise.all([apiFetch<{ nodes: Node[]; scope: "organization" | "team" }>("/api/org-chart"), apiFetch<{ session: { employeeId: string } }>("/api/me")])
+    Promise.all([apiFetch<Chart>("/api/org-chart"), apiFetch<MeRes>("/api/me")])
       .then(([chart, me]) => {
-        const roots = buildTree(chart.nodes);
-        const { parents, managersAbove, depthOf } = walk(roots, me.session.employeeId);
-        // Open the top two levels and the path down to the viewer; fold the rest so wide orgs stay readable.
-        const keepOpen = new Set(managersAbove);
-        setCollapsed(new Set(parents.filter((id) => (depthOf.get(id) ?? 0) >= 2 && !keepOpen.has(id))));
-        setMeId(me.session.employeeId);
-        setTree(roots);
-        setTotal(chart.nodes.length);
-        setScope(chart.scope);
+        const d = derive(chart, me);
+        // Don't reset the user's expand/collapse choices when revalidating over cached data.
+        if (!seed) setCollapsed(d.collapsed);
+        setMeId(d.meId);
+        setTree(d.roots);
+        setTotal(d.total);
+        setScope(d.scope);
       })
       .catch((err) => setError(errorMessage(err)));
-  }, []);
+  }, [seed]);
 
   const allParents = useMemo(() => (tree ? walk(tree, undefined).parents : []), [tree]);
 

@@ -412,6 +412,9 @@ model Organization {
   // Org-wide switch for the optional Google Calendar card on the home screen (src/lib/calendar.ts).
   // Off: nobody is asked and Google is never called; each person's Employee.calendarOptIn is kept for when it's back on.
   calendarEnabled Boolean @default(true)
+  // Company email domain (lowercase, e.g. "acme.com"). Anyone signing in with a verified address on it is added to this
+  // org as a member (src/lib/domain-join.ts); also scopes the "Add an existing user" picker. Unique: one org per domain.
+  emailDomain String? @unique
   createdAt DateTime @default(now())
 }
 

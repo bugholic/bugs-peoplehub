@@ -62,6 +62,7 @@ const API_MODULE_RULES: { prefix: string; module: ModuleKey; methods?: string[] 
   { prefix: "/api/attendance", module: "attendance" },
   { prefix: "/api/roles", module: "roles" },
   { prefix: "/api/organization/members", module: "members" },
+  { prefix: "/api/organization/domain", module: "members" },
   { prefix: "/api/organization/email", module: "settings" },
   { prefix: "/api/organization/banner", module: "settings", methods: ["POST", "PATCH", "PUT", "DELETE"] },
   { prefix: "/api/organization", module: "settings", methods: ["POST", "PATCH", "PUT", "DELETE"] },
