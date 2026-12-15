@@ -130,7 +130,7 @@ function AddExistingUser({
     setBusy(true);
     try {
       await apiFetch("/api/organization/members", { method: "POST", body: JSON.stringify({ email, role }) });
-      setMsg({ kind: "success", text: `${email} was added. They'll appear in Members below.` });
+      setMsg({ kind: "success", text: `${email} was added to your organization.` });
       setEmail("");
       onAdded();
     } catch (err) {
@@ -140,32 +140,25 @@ function AddExistingUser({
     }
   }
 
-  const picked = candidates.some((c) => c.email === email) ? email : "";
-
   return (
     <Card className="mb-6 max-w-3xl">
       <CardTitle>Add an existing user</CardTitle>
       <p className="mb-4 text-sm text-foreground/80">
-        For people who have already signed up. No email is sent; they can open the app right away.
-        {domain === null && " Set a company email domain above to pick from your colleagues' accounts."}
+        For people who have already signed up with an address on your company email domain. No email is sent; they can open the app right away.
+        {!domain && " Set a company email domain above to choose from your colleagues' accounts."}
       </p>
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_11rem_auto] sm:items-end">
-        {domain && (
-          <div className="sm:col-span-3">
-            <Field label={`People from @${domain}`}>
-              <Select value={picked} onChange={(e) => setEmail(e.target.value)} disabled={!candidates.length}>
-                <option value="">{candidates.length ? "Select a person…" : "Everyone on this domain is already a member"}</option>
-                {candidates.map((c) => (
-                  <option key={c.id} value={c.email}>
-                    {c.name} ({c.email})
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-        )}
-        <Field label={domain ? "Or enter an email" : "Email"}>
-          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={domain ? `person@${domain}` : "person@company.com"} />
+        <Field label={domain ? `People from @${domain}` : "Person"}>
+          <Select value={email} onChange={(e) => setEmail(e.target.value)} disabled={!domain || !candidates.length}>
+            <option value="">
+              {!domain ? "Set the company email domain first" : candidates.length ? "Select a person…" : "Everyone on this domain is already a member"}
+            </option>
+            {candidates.map((c) => (
+              <option key={c.id} value={c.email}>
+                {c.name} ({c.email})
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Role">
           <Select value={role} onChange={(e) => setRole(e.target.value)}>
@@ -174,7 +167,7 @@ function AddExistingUser({
             {canAddAdmin && <option value="ADMIN">Admin</option>}
           </Select>
         </Field>
-        <Button type="submit" disabled={busy} className="h-11">
+        <Button type="submit" disabled={busy || !email} className="h-11">
           {busy ? "Adding…" : "Add"}
         </Button>
       </form>

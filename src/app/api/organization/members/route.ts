@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { clerkClient } from "@clerk/nextjs/server";
+import { dbUnscoped } from "@/lib/db";
+import { verifiedEmailDomains } from "@/lib/domain-join";
 import { requirePermission, route, readJson, badRequest, notFound, conflict, forbidden, isAdmin } from "@/lib/authz";
 import { addMemberSchema } from "@/lib/validators";
 import { orgRoleFromRole } from "@/lib/session";
@@ -17,11 +19,19 @@ export const POST = route(async (req) => {
   if (body.role === "ADMIN" && !isAdmin(session)) throw forbidden("Only organization admins can add another admin");
   // Adding a member leads to an employee record on their first visit; fail early when the plan is full.
   await assertWithinEmployeeLimit(session.organizationId, 1);
-  const clerk = await clerkClient();
 
+  // Only people on the organization's company email domain can be added this way.
+  const org = await dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { emailDomain: true } });
+  const domain = org?.emailDomain;
+  if (!domain) throw badRequest("Set the company email domain first. Only people with an address on it can be added.", "DOMAIN_NOT_SET");
+
+  const clerk = await clerkClient();
   const { data: users } = await clerk.users.getUserList({ emailAddress: [body.email], limit: 1 });
   const user = users[0];
   if (!user) throw notFound("A Clerk account with this email (ask them to sign up first)");
+  if (!verifiedEmailDomains(user).includes(domain)) {
+    throw badRequest(`Only people with a verified @${domain} email address can be added.`, "EMAIL_DOMAIN_MISMATCH");
+  }
 
   try {
     await clerk.organizations.createOrganizationMembership({

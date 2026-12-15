@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { OrganizationSwitcher, useClerk } from "@clerk/nextjs";
-import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Settings2, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Session } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
 import type { ModuleKey } from "@/lib/plans";
@@ -48,6 +48,7 @@ const LINK_MODULE: Record<string, ModuleKey> = {
   "/attendance": "attendance",
   "/settings": "settings",
   "/organization": "members",
+  "/organization-management": "settings",
   "/roles": "roles",
 };
 
@@ -57,6 +58,7 @@ const ADMIN_LINKS: (NavLink & { perm: Permission | "ADMIN" })[] = [
   { href: "/settings", label: "Structure & branding", icon: Building2, perm: "org.structure" },
   { href: "/organization", label: "Members", icon: UserRound, perm: "org.members" },
   { href: "/roles", label: "Roles & permissions", icon: Shield, perm: "ADMIN" },
+  { href: "/organization-management", label: "Organization management", icon: Settings2, perm: "ADMIN" },
 ];
 
 const ROLE_LABEL = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee" } as const;
