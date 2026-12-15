@@ -17,3 +17,14 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   const location = await db.location.update({ where: { id }, data: body });
   return NextResponse.json(serializeLocation(location));
 });
+
+/** Employees based here fall back to the organization's time zone and week-off; holidays scoped to it go with it. */
+export const DELETE = route<Ctx>(async (_req, { params }) => {
+  await requirePermission("attendance.manage_locations");
+  const { id } = await params;
+  const existing = await db.location.findUnique({ where: { id } });
+  if (!existing) throw notFound("Location");
+  await db.employee.updateMany({ where: { locationId: id }, data: { locationId: null } });
+  await db.location.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
+});

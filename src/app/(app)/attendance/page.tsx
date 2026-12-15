@@ -8,6 +8,7 @@ import { CheckIcon, DownloadIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "
 import { formatDate, formatMinutes, formatTime, parseIsoDate, timeZoneOptions, todayIso } from "@/lib/dates";
 import { DEFAULT_WEEK_OFF, describeWeekOff, isValidWeekOff } from "@/lib/week-off";
 import { WeekOffEditor } from "@/components/week-off-editor";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ShiftsTab } from "./shifts-tab";
 import { EditRecordsTab } from "./edit-records-tab";
 import { currentPosition, punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
@@ -552,7 +553,7 @@ function RemoteWorkTab({ isHr, myId }: { isHr: boolean; myId?: string }) {
       {!items ? (
         <Spinner />
       ) : items.length === 0 ? (
-        <EmptyState hint={scope === "all" ? "Remote days show up here when people check out." : "Checking out of a day outside the office sends HR a request automatically."}>
+        <EmptyState align="left" hint={scope === "all" ? "Remote days show up here when people check out." : "Checking out of a day outside the office sends HR a request automatically."}>
           No remote work requests
         </EmptyState>
       ) : (
@@ -624,6 +625,20 @@ function OfficeLocationsTab() {
   const [message, setMessage] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+
+  async function remove(l: OfficeLocation) {
+    if (!(await confirm({ title: `Delete ${l.name}?`, description: "This can't be undone. Employees based here fall back to the organization's time zone and week off, and holidays set only for this location are removed. Past attendance keeps its record.", confirmLabel: "Delete location", destructive: true }))) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/locations/${l.id}`, { method: "DELETE" });
+      setMessage(`${l.name} deleted.`);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function load() {
     try {
@@ -680,6 +695,7 @@ function OfficeLocationsTab() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-muted-foreground">
           Check-ins within an office&apos;s radius are logged as <strong className="text-foreground/80">office</strong>. Anywhere else counts as{" "}
@@ -771,10 +787,15 @@ function OfficeLocationsTab() {
               </td>
               <td className="px-5 py-3 tabular-nums text-foreground/80">{l.isOffice ? `${l.radiusMeters} m` : "—"}</td>
               <td className="px-5 py-3 text-foreground/80">{l.weekOff === null ? <span className="text-muted-foreground">Organization default</span> : describeWeekOff(l.weekOff)}</td>
-              <td className="px-5 py-3 text-right">
-                <Button size="sm" variant="secondary" onClick={() => edit(l)}>
-                  {l.isOffice ? "Edit" : "Set geofence"}
-                </Button>
+              <td className="px-5 py-3">
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => edit(l)}>
+                    {l.isOffice ? "Edit" : "Set geofence"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => remove(l)}>
+                    Delete
+                  </Button>
+                </div>
               </td>
             </tr>
           ))}

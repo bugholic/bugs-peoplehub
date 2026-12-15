@@ -544,18 +544,17 @@ function ApprovalRow({
   onReject: () => void;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 px-2 py-3.5">
+    <li className="flex items-start gap-3 px-2 py-3.5 text-left">
       <Avatar name={name} />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-foreground">
           <span className="font-semibold">{name}</span> <span className="text-muted-foreground">requested</span> {title.toLowerCase()}
         </p>
-        <p className="truncate text-[13px] text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {detail}
           {reason ? `. “${reason}”` : ""}
         </p>
-      </div>
-      <div className="flex shrink-0 gap-2">
+        <div className="mt-2.5 flex flex-wrap justify-start gap-2">
         <Button size="sm" variant="secondary" disabled={disabled} onClick={onReject} aria-label={`Reject ${name}'s request`}>
           <XIcon size={14} />
           Reject
@@ -564,6 +563,7 @@ function ApprovalRow({
           <CheckIcon size={14} />
           Approve
         </Button>
+        </div>
       </div>
     </li>
   );
