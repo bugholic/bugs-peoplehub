@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireSession, requirePermission, route, readJson, can, conflict } from "@/lib/authz";
 import { assertRefsInOrg } from "@/lib/refs";
 import { nextEmpCode } from "@/lib/org";
+import { assertWithinEmployeeLimit } from "@/lib/subscription";
 import { employeeCreateSchema, employeeListQuery, parseQuery } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
 import { visibilityFor, visibleManager, visibleWhere } from "@/lib/visibility";
@@ -80,6 +81,8 @@ export const POST = route(async (req) => {
   if (await db.employee.count({ where: { email: { equals: body.email, mode: "insensitive" } } })) {
     throw conflict("Another employee already uses this email", "EMAIL_TAKEN");
   }
+
+  await assertWithinEmployeeLimit(session.organizationId, 1);
 
   // A directory record with no login yet: the person is linked to it by verified email
   // when they join the organization (see provisionEmployee). Invite them from Organization -> Members.

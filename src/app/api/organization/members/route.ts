@@ -3,7 +3,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { requirePermission, route, readJson, badRequest, notFound, conflict, forbidden, isAdmin } from "@/lib/authz";
 import { addMemberSchema } from "@/lib/validators";
 import { orgRoleFromRole } from "@/lib/session";
-
+import { assertWithinEmployeeLimit } from "@/lib/subscription";
 type ClerkError = { status?: number; errors?: { code?: string; longMessage?: string; message?: string }[] };
 
 /**
@@ -15,6 +15,8 @@ export const POST = route(async (req) => {
   const session = await requirePermission("org.members");
   const body = addMemberSchema.parse(await readJson(req));
   if (body.role === "ADMIN" && !isAdmin(session)) throw forbidden("Only organization admins can add another admin");
+  // Adding a member leads to an employee record on their first visit; fail early when the plan is full.
+  await assertWithinEmployeeLimit(session.organizationId, 1);
   const clerk = await clerkClient();
 
   const { data: users } = await clerk.users.getUserList({ emailAddress: [body.email], limit: 1 });

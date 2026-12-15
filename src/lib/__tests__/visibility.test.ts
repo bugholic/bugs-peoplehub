@@ -11,6 +11,7 @@ import { db, dbUnscoped } from "../db";
 import { defaultPermissions, ROLE_PRESETS, type Permission } from "../permissions";
 import { seesWholeOrganization, visibilityFor } from "../visibility";
 import type { Session } from "../session";
+import { ALL_MODULES } from "../plans";
 import { parseIsoDate } from "../dates";
 import { GET as orgChart } from "@/app/api/org-chart/route";
 import { GET as employeeList } from "@/app/api/employees/route";
@@ -31,6 +32,7 @@ const as = (employeeId: string, permissions: Permission[] = defaultPermissions("
   name: employeeId,
   accessRole: null,
   permissions,
+  plan: { planId: "plan_test", planName: "Test", status: "ACTIVE", active: true, modules: ALL_MODULES, maxEmployees: null, expiresAt: null },
 });
 
 describe("seesWholeOrganization", () => {

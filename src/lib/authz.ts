@@ -9,6 +9,8 @@ import { ApiError, badRequest, forbidden, unauthorized } from "./errors";
 import { provisionEmployee } from "./provision";
 import { roleFromOrgRole, type Role, type Session } from "./session";
 import { effectivePermissions, type Permission } from "./permissions";
+import { getPlanAccess } from "./subscription";
+import { MODULE_LABEL, moduleForApiPath, type ModuleKey } from "./plans";
 
 export { ApiError, badRequest, conflict, forbidden, notFound, unauthorized } from "./errors";
 
@@ -16,6 +18,10 @@ type Resolved =
   | { status: "signed-out" }
   | { status: "no-org" }
   | { status: "no-employee" }
+  // The organization's subscription is deactivated or past its expiry.
+  | { status: "membership-inactive" }
+  // The plan's active-employee cap would be exceeded by provisioning this member.
+  | { status: "plan-limit" }
   | { status: "ok"; session: Session };
 
 /**
@@ -43,6 +49,7 @@ export async function sessionForMember(
   const role = roleFromOrgRole(orgRole);
   // Clerk org admins can't be narrowed by a custom role, so an org can never lock itself out.
   const permissions = effectivePermissions(role, accessRole?.permissions);
+  const plan = await getPlanAccess(orgId);
 
   return {
     userId,
@@ -52,6 +59,7 @@ export async function sessionForMember(
     name: `${employee.firstName} ${employee.lastName}`.trim(),
     accessRole: role !== "ADMIN" && accessRole ? { id: accessRole.id, name: accessRole.name } : null,
     permissions,
+    plan,
   };
 }
 
@@ -65,8 +73,17 @@ const resolve = cache(async (): Promise<Resolved> => {
   const { userId, orgId, orgRole } = await auth();
   if (!userId) return { status: "signed-out" };
   if (!orgId) return { status: "no-org" };
-  const session = await sessionForMember(userId, orgId, orgRole);
-  return session ? { status: "ok", session } : { status: "no-employee" };
+  let session: Session | null;
+  try {
+    session = await sessionForMember(userId, orgId, orgRole);
+  } catch (err) {
+    // Provisioning a brand-new employee may hit the plan's cap; surface it as its own state.
+    if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") return { status: "plan-limit" };
+    throw err;
+  }
+  if (!session) return { status: "no-employee" };
+  if (!session.plan.active) return { status: "membership-inactive" };
+  return { status: "ok", session };
 });
 
 /**
@@ -94,14 +111,34 @@ export async function requirePageSession(): Promise<Session> {
   if (r.status === "signed-out") redirect("/sign-in");
   if (r.status === "no-org") redirect("/select-org");
   if (r.status === "no-employee") redirect("/no-access");
+  if (r.status === "membership-inactive") redirect("/membership-inactive");
+  if (r.status === "plan-limit") redirect("/membership-inactive?reason=limit");
   return r.session;
 }
 
 /** For API handlers: throw 401/403. */
 export async function requireSession(...roles: Role[]): Promise<Session> {
-  const s = await getSession();
-  if (!s) throw unauthorized();
-  if (roles.length && !roles.includes(s.role)) throw forbidden();
+  const bound = boundSession.getStore();
+  if (bound) {
+    if (roles.length && !roles.includes(bound.role)) throw forbidden();
+    return bound;
+  }
+  const r = await resolve();
+  if (r.status === "membership-inactive") {
+    throw new ApiError(403, "SUBSCRIPTION_INACTIVE", "Your organization's subscription is inactive. Ask the platform administrator to renew it.");
+  }
+  if (r.status === "plan-limit") {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "Your organization has reached its plan's employee limit.");
+  }
+  if (r.status !== "ok") throw unauthorized();
+  if (roles.length && !roles.includes(r.session.role)) throw forbidden();
+  return r.session;
+}
+
+/** For pages: redirect to the dashboard unless the organization's plan includes `module`. */
+export async function requirePageModule(module: ModuleKey): Promise<Session> {
+  const s = await requirePageSession();
+  if (!s.plan.modules.includes(module)) redirect(`/dashboard?unavailable=${module}`);
   return s;
 }
 
@@ -161,6 +198,22 @@ type Handler<C> = (req: Request, ctx: C) => Promise<Response>;
 export function route<C = unknown>(fn: Handler<C>): Handler<C> {
   return async (req, ctx) => {
     try {
+      // Plan gate: every product API belongs to a module from src/lib/plans.ts. Platform routes
+      // are managed outside organizations and are never gated here.
+      const pathname = new URL(req.url).pathname;
+      if (!pathname.startsWith("/api/platform")) {
+        const mod = moduleForApiPath(pathname, req.method);
+        if (mod) {
+          const session = await getSession();
+          if (session && !session.plan.modules.includes(mod)) {
+            throw new ApiError(
+              403,
+              "PLAN_MODULE_DISABLED",
+              `${MODULE_LABEL[mod]} isn't included in your organization's plan. Ask the platform administrator to upgrade it.`,
+            );
+          }
+        }
+      }
       return await fn(req, ctx);
     } catch (err) {
       if (err instanceof ApiError) {

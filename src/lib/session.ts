@@ -1,4 +1,5 @@
 import type { Permission } from "./permissions";
+import type { PlanAccess } from "./plans";
 
 export type Role = "ADMIN" | "MANAGER" | "EMPLOYEE";
 
@@ -16,6 +17,8 @@ export type Session = {
   accessRole: { id: string; name: string } | null;
   /** Effective permissions, resolved once per request. */
   permissions: Permission[];
+  /** The organization's plan: modules and employee cap. `active` is false when deactivated or expired. */
+  plan: PlanAccess;
 };
 
 /**

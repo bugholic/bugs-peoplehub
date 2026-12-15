@@ -6,6 +6,7 @@ import { OrganizationSwitcher, useClerk } from "@clerk/nextjs";
 import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Session } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
+import type { ModuleKey } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 import { ANDROID_APK_URL } from "@/lib/mobile-app";
 import { Avatar } from "@/components/ui";
@@ -38,6 +39,17 @@ const LINKS: NavLink[] = [
   { href: "/leave", label: "Leave", icon: CalendarDays },
   { href: "/attendance", label: "Attendance", icon: Clock },
 ];
+
+/** Which plan module a nav link needs; absent = always shown. */
+const LINK_MODULE: Record<string, ModuleKey> = {
+  "/employees": "employees",
+  "/org-chart": "org_chart",
+  "/leave": "leave",
+  "/attendance": "attendance",
+  "/settings": "settings",
+  "/organization": "members",
+  "/roles": "roles",
+};
 
 // Shown only to people allowed to use them (pages and APIs enforce it too; this just hides the links).
 // `perm: "ADMIN"` = Clerk org admins only.
@@ -132,7 +144,12 @@ function UserMenu({ session }: { session: Session }) {
 
 export function AppSidebar({ session }: { session: Session }) {
   const pathname = usePathname();
-  const admin = ADMIN_LINKS.filter((l) => (l.perm === "ADMIN" ? session.role === "ADMIN" : session.permissions.includes(l.perm)));
+  const allowed = (href: string) => {
+    const mod = LINK_MODULE[href];
+    return !mod || session.plan.modules.includes(mod);
+  };
+  const links = LINKS.filter((l) => allowed(l.href));
+  const admin = ADMIN_LINKS.filter((l) => (l.perm === "ADMIN" ? session.role === "ADMIN" : session.permissions.includes(l.perm))).filter((l) => allowed(l.href));
 
   return (
     <Sidebar collapsible="icon" variant="inset">
@@ -148,11 +165,24 @@ export function AppSidebar({ session }: { session: Session }) {
         </SidebarMenu>
         {/* Clerk's switcher has no icon-only form, so it hides when the rail is collapsed. */}
         <div className="group-data-[collapsible=icon]:hidden [&_.cl-organizationSwitcherTrigger]:w-full [&_.cl-organizationSwitcherTrigger]:justify-between [&_.cl-rootBox]:w-full">
-          <OrganizationSwitcher hidePersonal afterSelectOrganizationUrl="/dashboard" afterCreateOrganizationUrl="/dashboard" />
+          {/* Members can't create another organization; the switcher has no prop to hide that action. */}
+          <OrganizationSwitcher
+            hidePersonal
+            afterSelectOrganizationUrl="/dashboard"
+            afterCreateOrganizationUrl="/dashboard"
+            appearance={{
+              elements: {
+                organizationSwitcherPopoverActionButton__createOrganization: { display: "none" },
+                // Org logos are made for the dark theme (light marks on transparent). On the light theme invert them so
+                // they show on white; hue-rotate-180 puts colours back to their own hue, so only lightness flips.
+                organizationPreviewAvatarImage: "invert hue-rotate-180 dark:invert-0 dark:hue-rotate-0",
+              },
+            }}
+          />
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavGroup label="Workspace" links={LINKS} pathname={pathname} />
+        <NavGroup label="Workspace" links={links} pathname={pathname} />
         <NavGroup label="Admin" links={admin} pathname={pathname} />
       </SidebarContent>
       <SidebarFooter>

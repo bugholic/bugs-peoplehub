@@ -2,6 +2,7 @@ import { currentUser, type User } from "@clerk/nextjs/server";
 import type { Employee } from "@/generated/prisma/client";
 import { db } from "./db";
 import { nextEmpCode } from "./org";
+import { assertWithinEmployeeLimit } from "./subscription";
 
 export const DEFAULT_LEAVE_TYPES = [
   { name: "Casual Leave", code: "CL", annualQuota: 12, paid: true, carryForward: false, allowHalfDay: true },
@@ -48,6 +49,9 @@ export async function provisionEmployee(
     where: { email: { equals: email, mode: "insensitive" }, clerkUserId: null },
   });
   if (unlinked) return db.employee.update({ where: { id: unlinked.id }, data: { clerkUserId } });
+
+  // A brand-new record counts against the plan's active-employee cap.
+  await assertWithinEmployeeLimit(organizationId, 1);
 
   // Leave balances aren't created here: src/lib/leave.ts#ensureBalances creates them
   // (prorated by joinDate) on first use, for this and every other way an employee is added.

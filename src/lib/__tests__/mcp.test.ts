@@ -27,6 +27,7 @@ import { db, dbUnscoped, runAsOrganization } from "../db";
 import { defaultPermissions } from "../permissions";
 import { parseIsoDate } from "../dates";
 import type { Session } from "../session";
+import { ALL_MODULES } from "../plans";
 import { mcpResourceUrl } from "../mcp/config";
 import { McpSessionError, pickOrganization, resolveMcpSession, type OrgChoice } from "../mcp/session";
 import { registerPeopleHubTools, type ResolveContext } from "../mcp/server";
@@ -99,6 +100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     name: "Admin",
     accessRole: null,
     permissions: defaultPermissions(role),
+    plan: { planId: "plan_test", planName: "Test", status: "ACTIVE", active: true, modules: ALL_MODULES, maxEmployees: null, expiresAt: null },
   });
 
   async function cleanup() {

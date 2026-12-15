@@ -352,3 +352,44 @@ export const notificationListQuery = z.object({
 
 /** `ids` omitted = mark all read. */
 export const notificationReadSchema = z.object({ ids: z.array(id).min(1).max(200).optional() }).strict();
+
+// ---- Platform console: plans and subscriptions (managed outside any organization) ----
+
+const planSlug = z.string().trim().min(2).max(40).regex(/^[a-z0-9-]+$/, "Use lowercase letters, numbers and dashes");
+
+// Base without defaults so planUpdateSchema (partial) never resurrects one on a PATCH.
+const planBase = z.object({
+  slug: planSlug,
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).nullable().optional(),
+  price: z.coerce.number().min(0).max(10_000_000),
+  currency: z.string().trim().min(1).max(8),
+  durationDays: z.coerce.number().int().min(1).max(3650),
+  // Validated against the catalog in the route (unknown keys are dropped with sanitizeModules).
+  modules: z.array(z.string()).max(50),
+  maxEmployees: z
+    .union([z.literal("").transform(() => null), z.coerce.number().int().min(1).max(1_000_000), z.null()])
+    .optional(),
+  active: z.boolean(),
+  sortOrder: z.coerce.number().int().min(0).max(1000),
+});
+
+export const planSchema = planBase.extend({
+  currency: planBase.shape.currency.default("INR"),
+  modules: planBase.shape.modules.default([]),
+  active: planBase.shape.active.default(true),
+  sortOrder: planBase.shape.sortOrder.default(0),
+});
+
+export const planUpdateSchema = planBase.partial();
+
+export const subscriptionActionSchema = z.object({
+  action: z.enum(["activate", "renew", "extend", "change_plan", "deactivate", "reactivate"]),
+  planId: id.nullable().optional(),
+  days: z.number().int().min(1).max(3650).nullable().optional(),
+  // ISO instant; null means "use the plan's duration".
+  expiresAt: z.string().trim().max(40).nullable().optional(),
+  amount: z.number().min(0).max(10_000_000).nullable().optional(),
+  paymentReference: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
