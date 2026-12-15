@@ -310,6 +310,9 @@ export function parseQuery<T extends z.ZodType>(schema: T, req: Request): z.infe
 
 export const nameSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
+// Company email domain for join-by-domain (src/lib/domain-join.ts). null stops it.
+export const emailDomainSchema = z.object({ emailDomain: z.string().max(253).nullable() }).strict();
+
 export const addMemberSchema = z.object({
   email: z.email(),
   role: z.enum(["ADMIN", "MANAGER", "EMPLOYEE"]).default("EMPLOYEE"),

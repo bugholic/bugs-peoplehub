@@ -144,6 +144,14 @@
   ::selection {
     @apply bg-primary/15;
   }
+  /* Scrollbars are hidden app-wide; wheel, touch, keyboard and programmatic scrolling still work.
+     scrollbar-width covers Firefox and Chromium 121+; the pseudo-element covers Safari and older Chromium. */
+  * {
+    scrollbar-width: none;
+  }
+  ::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Native date/time pickers follow the active theme, not the OS. */

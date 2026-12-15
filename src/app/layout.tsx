@@ -14,6 +14,13 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "PeopleHub",
   description: "Employee directory, leave and attendance",
+  // Tab icon follows the OS colour scheme: navy art for light tab strips, white art for dark ones. favicon.ico stays as the fallback.
+  icons: {
+    icon: [
+      { url: "/brand/icon-light.png", type: "image/png", media: "(prefers-color-scheme: light)" },
+      { url: "/brand/icon-dark.png", type: "image/png", media: "(prefers-color-scheme: dark)" },
+    ],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

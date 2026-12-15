@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { apiFetch, errorMessage } from "@/lib/api-client";
+import { apiFetch, errorMessage, peekApiCache } from "@/lib/api-client";
 import { Alert, Avatar, Badge, Button, EmptyState, Input, PageHeader, Spinner, Table } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/icons";
 
@@ -18,12 +18,19 @@ type Employee = {
   designation: { name: string } | null;
 };
 
+type EmployeeList = { items: Employee[]; total: number };
+const listUrl = (q: string) => `/api/employees?q=${encodeURIComponent(q)}&pageSize=50`;
+
 export default function EmployeesPage() {
-  const [items, setItems] = useState<Employee[]>([]);
-  const [total, setTotal] = useState(0);
+  // Seed from the cache (even if stale) so coming back to this page doesn't flash a spinner; the effect below revalidates.
+  const [cached] = useState(() => peekApiCache<EmployeeList>(listUrl("")));
+  const [items, setItems] = useState<Employee[]>(cached?.items ?? []);
+  const [total, setTotal] = useState(cached?.total ?? 0);
   const [q, setQ] = useState("");
-  const [canCreate, setCanCreate] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [canCreate, setCanCreate] = useState(
+    () => peekApiCache<{ session: { permissions: string[] } }>("/api/me")?.session.permissions.includes("employees.create") ?? false,
+  );
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,8 +41,9 @@ export default function EmployeesPage() {
 
   useEffect(() => {
     const handle = setTimeout(() => {
-      setLoading(true);
-      apiFetch<{ items: Employee[]; total: number }>(`/api/employees?q=${encodeURIComponent(q)}&pageSize=50`)
+      // Only show the spinner when there's nothing cached to show for this query.
+      if (!peekApiCache(listUrl(q))) setLoading(true);
+      apiFetch<EmployeeList>(listUrl(q))
         .then((res) => {
           setItems(res.items);
           setTotal(res.total);

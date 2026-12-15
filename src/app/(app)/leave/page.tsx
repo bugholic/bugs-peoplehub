@@ -111,17 +111,119 @@ function LeavePageContent() {
   const canHolidays = can("holidays.manage");
   const isAdmin = canTypes || canHolidays;
   const visibleTabs = TABS.filter((t) => (t === "Approvals" ? isApprover : t === "Admin" ? isAdmin : true));
+  // Bumped when the user's own requests change (sent, cancelled, shortened) so the balances refetch.
+  const [balancesKey, setBalancesKey] = useState(0);
+  const refreshBalances = () => setBalancesKey((k) => k + 1);
 
   return (
     <div>
       <PageHeader title="Leave" description="Request time off and keep track of approvals" />
+      <MyBalances refreshKey={balancesKey} />
       <Tabs tabs={visibleTabs} value={tab} onChange={setTab} />
 
-      {tab === "Apply" && <ApplyTab />}
-      {tab === "My requests" && <MyRequestsTab />}
+      {tab === "Apply" && <ApplyTab onChange={refreshBalances} />}
+      {tab === "My requests" && <MyRequestsTab onChange={refreshBalances} />}
       {tab === "Approvals" && isApprover && <ApprovalsTab canApproveAll={canApproveAll} canTeam={can("leave.approve_team")} />}
       {tab === "Admin" && isAdmin && <AdminTab canTypes={canTypes} canHolidays={canHolidays} />}
     </div>
+  );
+}
+
+/** Shape of GET /api/leave/balances (src/lib/leave.ts getBalances). */
+type Balance = {
+  leaveTypeId: string;
+  code: string;
+  name: string;
+  paid: boolean;
+  unlimited: boolean;
+  annualGrant: number;
+  carriedForward: number;
+  granted: number;
+  used: number;
+  pending: number;
+  available: number;
+};
+
+/** The signed-in employee's balance per leave type for the current year. */
+function MyBalances({ refreshKey }: { refreshKey: number }) {
+  const [balances, setBalances] = useState<Balance[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const year = todayIso().slice(0, 4);
+
+  useEffect(() => {
+    let live = true;
+    apiFetch<{ balances: Balance[] }>(`/api/leave/balances?year=${year}`, { cache: "no-store" })
+      .then((r) => live && (setBalances(r.balances), setError(null)))
+      .catch((err) => live && setError(errorMessage(err)));
+    return () => {
+      live = false;
+    };
+  }, [refreshKey, year]);
+
+  if (error) {
+    return (
+      <div className="mb-6">
+        <Alert>Couldn&apos;t load your leave balances: {error}</Alert>
+      </div>
+    );
+  }
+  if (!balances) {
+    return (
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-[118px] animate-pulse rounded-2xl bg-muted ring-1 ring-inset ring-border" />
+        ))}
+      </div>
+    );
+  }
+  // Unpaid types (Loss of Pay: getBalances sets unlimited = !paid) have no balance to show.
+  const limited = balances.filter((b) => !b.unlimited);
+  if (limited.length === 0) return null;
+
+  return (
+    <section aria-label={`Your leave balances for ${year}`} className="mb-6">
+      <p className="mb-2 text-[13px] font-semibold text-foreground/80">Your balances · {year}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {limited.map((b) => (
+          <BalanceTile key={b.leaveTypeId} b={b} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function BalanceTile({ b }: { b: Balance }) {
+  // Bar segments as a share of the year's entitlement; clamped so debits past zero don't overflow.
+  const total = Math.max(b.granted, b.used + b.pending, 0);
+  const pct = (n: number) => (total > 0 ? `${Math.min(100, (Math.max(0, n) / total) * 100)}%` : "0%");
+  const low = b.available <= 0;
+
+  return (
+    <Card className="flex flex-col gap-3 p-4 sm:p-4">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-semibold text-foreground" title={b.name}>
+          {b.name}
+        </p>
+        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80 ring-1 ring-inset ring-border">{b.code}</span>
+      </div>
+
+      <p className={cx("text-2xl font-semibold leading-none tabular-nums", low ? "text-rose-700 dark:text-rose-300" : "text-foreground")}>
+        {b.available}
+        <span className="ml-1.5 text-[13px] font-normal text-muted-foreground">of {b.granted} available</span>
+      </p>
+      <div
+        className="flex h-1.5 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border"
+        role="img"
+        aria-label={`${b.used} used, ${b.pending} pending, ${b.available} available of ${b.granted}`}
+      >
+        <span className="bg-primary" style={{ width: pct(b.used) }} />
+        <span className="bg-amber-400 dark:bg-amber-400/70" style={{ width: pct(b.pending) }} />
+      </div>
+      <p className="text-[13px] tabular-nums text-muted-foreground">
+        {b.used} used{b.pending > 0 && ` · ${b.pending} pending`}
+        {b.carriedForward > 0 && ` · ${b.carriedForward} carried`}
+      </p>
+    </Card>
   );
 }
 
@@ -159,7 +261,7 @@ type Preview = {
 };
 type PartDraft = { leaveTypeId: string; days: string };
 
-function ApplyTab() {
+function ApplyTab({ onChange }: { onChange: () => void }) {
   const [types, setTypes] = useState<LeaveType[]>([]);
   const [form, setForm] = useState({
     leaveTypeId: "",
@@ -243,6 +345,7 @@ function ApplyTab() {
       setForm((f) => ({ ...f, reason: "" }));
       setParts(null);
       setPreview(null);
+      onChange();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -257,35 +360,26 @@ function ApplyTab() {
     <Card className="max-w-xl">
       <CardTitle>New leave request</CardTitle>
       <form onSubmit={onSubmit} className="flex flex-col gap-5">
-        <div>
-          <p className="mb-2 text-[13px] font-medium text-foreground/80">Leave type</p>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Leave type">
-            {types.map((t) => {
-              const active = form.leaveTypeId === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      leaveTypeId: t.id,
-                      dayPart: t.allowHalfDay ? f.dayPart : "FULL",
-                    }))
-                  }
-                  className={cx(
-                    "rounded-xl px-3.5 py-2 text-sm font-semibold ring-1 ring-inset transition-colors",
-                    active ? "bg-accent text-accent-foreground ring-primary/40" : "bg-card text-foreground/80 ring-border hover:bg-muted",
-                  )}
-                >
-                  {t.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <Field label="Leave type">
+          <Select
+            required
+            value={form.leaveTypeId}
+            onChange={(e) => {
+              const t = types.find((x) => x.id === e.target.value);
+              setForm((f) => ({
+                ...f,
+                leaveTypeId: e.target.value,
+                dayPart: t?.allowHalfDay ? f.dayPart : "FULL",
+              }));
+            }}
+          >
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="From">
             <Input type="date" required value={form.fromDate} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
@@ -305,18 +399,6 @@ function ApplyTab() {
             )}
           </Select>
         </Field>
-
-        {preview && (
-          <p className="-mt-2 text-[13px] text-muted-foreground">
-            {dayCount(preview.days)} of leave
-            {preview.available !== null && (
-              <>
-                {" "}
-                · {preview.available} {nameOf(form.leaveTypeId)} available
-              </>
-            )}
-          </p>
-        )}
 
         {preview && !preview.covered && form.dayPart === "FULL" && (
           <div className="rounded-xl border border-amber-600/20 bg-amber-50 p-4 text-sm dark:border-amber-400/25 dark:bg-amber-400/10">
@@ -507,7 +589,7 @@ function ShortenAction({ app, revoke, onDone, onError }: { app: Application; rev
   );
 }
 
-function MyRequestsTab() {
+function MyRequestsTab({ onChange }: { onChange: () => void }) {
   const [items, setItems] = useState<LeaveRequest[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -530,6 +612,7 @@ function MyRequestsTab() {
     setBusy(id);
     try {
       await apiFetch(`/api/leave/requests/${id}/cancel`, { method: "POST" });
+      onChange();
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -560,7 +643,15 @@ function MyRequestsTab() {
               </Button>
             )}
             {r.status === "APPROVED" && a.fromDate <= todayIso() && a.toDate >= todayIso() && (
-              <ShortenAction app={{ key, lead: r, ...a }} revoke={false} onDone={load} onError={setError} />
+              <ShortenAction
+                app={{ key, lead: r, ...a }}
+                revoke={false}
+                onDone={() => {
+                  onChange();
+                  load();
+                }}
+                onError={setError}
+              />
             )}
           </div>
         </Card>
