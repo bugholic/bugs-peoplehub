@@ -1,13 +1,23 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
-/** Neon Object Storage bucket declared in neon.ts. */
-export const BUCKET = "assets";
+/** Private Supabase Storage bucket (create it in the dashboard: Storage -> New bucket, public off). */
+export const BUCKET = process.env.SUPABASE_STORAGE_BUCKET ?? "assets";
 export { MAX_PHOTO_BYTES, MAX_BANNER_BYTES } from "./upload-limits";
 
-// Credentials, endpoint and region come from the AWS_* vars `neon deploy` writes to .env.
-// Neon requires path-style addressing.
+// Supabase Storage speaks S3. Explicit SUPABASE_* / STORAGE_REGION vars (not AWS_*, which the Neon
+// CLI also writes to .env.local). Path-style addressing is required.
 const globalForS3 = globalThis as unknown as { s3?: S3Client };
-const s3 = globalForS3.s3 ?? new S3Client({ forcePathStyle: true });
+const s3 =
+  globalForS3.s3 ??
+  new S3Client({
+    forcePathStyle: true,
+    endpoint: process.env.SUPABASE_ENDPOINT_URL_S3,
+    region: process.env.STORAGE_REGION,
+    credentials: {
+      accessKeyId: process.env.SUPABASE_ACCESS_KEY_ID ?? "",
+      secretAccessKey: process.env.SUPABASE_SECRET_ACCESS_KEY ?? "",
+    },
+  });
 if (process.env.NODE_ENV !== "production") globalForS3.s3 = s3;
 
 /** Tenant-prefixed so one org's objects can never be addressed with another org's id. */

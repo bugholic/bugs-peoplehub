@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     // DB-backed tests (skipped without DATABASE_URL) make dozens of sequential round trips
-    // to a remote Postgres (Neon); 5s, the default, is too tight under network latency.
+    // to a remote Postgres (Supabase); 5s, the default, is too tight under network latency.
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

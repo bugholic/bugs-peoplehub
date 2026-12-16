@@ -1,4 +1,5 @@
-import "dotenv/config";
+import { config } from "dotenv";
+config({ path: [".env.local", ".env"] });
 import { defineConfig } from "prisma/config";
 
 export default defineConfig({
@@ -8,6 +9,8 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Migrations need a session-capable connection (Supabase direct host or session pooler,
+    // port 5432); the app itself runs on DATABASE_URL (transaction pooler, port 6543).
+    url: process.env["DIRECT_URL"] ?? process.env["DATABASE_URL"],
   },
 });

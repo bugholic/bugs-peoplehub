@@ -21,13 +21,13 @@ describe("photoKey", () => {
   });
 });
 
-// Round trip against the real Neon bucket (needs the AWS_* vars from `neon deploy`).
-describe.skipIf(!process.env.AWS_ENDPOINT_URL_S3)("Neon Object Storage round trip", () => {
+// Round trip against the real Supabase bucket (needs the SUPABASE_* S3 vars).
+describe.skipIf(!process.env.SUPABASE_ENDPOINT_URL_S3)("Supabase Storage round trip", () => {
   const key = `orgs/org_test_storage/employees/test/photo-${Date.now()}`;
   afterAll(() => deleteObject(key));
 
   it("uploads, reads back identical bytes with the stored content type, then deletes", async () => {
-    expect(BUCKET).toBe("assets");
+    expect(BUCKET).toBeTruthy();
     await putObject(key, PNG, "image/png");
 
     const got = await getObject(key);

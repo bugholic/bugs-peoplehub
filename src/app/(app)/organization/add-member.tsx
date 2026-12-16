@@ -30,9 +30,104 @@ export function AddMember({ canAddAdmin }: { canAddAdmin: boolean }) {
 
   return (
     <>
+      <InviteMember canAddAdmin={canAddAdmin} />
       <EmailDomainSetting onSaved={refresh} />
       <AddExistingUser canAddAdmin={canAddAdmin} domain={domain} candidates={candidates} onAdded={refresh} />
     </>
+  );
+}
+
+type Invitation = { id: string; email: string; role: string; url: string | null };
+
+/** Clerk organization invitation: the invitee gets a link, and accepting it joins them to this organization (no organization is created). */
+function InviteMember({ canAddAdmin }: { canAddAdmin: boolean }) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("EMPLOYEE");
+  const [pending, setPending] = useState<Invitation[]>([]);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    apiFetch<{ invitations: Invitation[] }>("/api/organization/invitations", { cache: "no-store" })
+      .then((r) => setPending(r.invitations))
+      .catch(() => setPending([]));
+  }, [reload]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      const inv = await apiFetch<Invitation>("/api/organization/invitations", { method: "POST", body: JSON.stringify({ email, role }) });
+      setMsg({ kind: "success", text: `Invitation sent to ${inv.email}. They join your organization when they open the link.` });
+      setEmail("");
+      setReload((n) => n + 1);
+    } catch (err) {
+      setMsg({ kind: "error", text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(id: string) {
+    try {
+      await apiFetch(`/api/organization/invitations?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      setReload((n) => n + 1);
+    } catch (err) {
+      setMsg({ kind: "error", text: errorMessage(err) });
+    }
+  }
+
+  return (
+    <Card className="mb-6 max-w-3xl">
+      <CardTitle>Invite a member</CardTitle>
+      <p className="mb-4 text-sm text-foreground/80">
+        Sends an invitation link by email. Whoever opens it signs up (or signs in) and is added to this organization with the role you pick, without
+        creating an organization of their own.
+      </p>
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_11rem_auto] sm:items-end">
+        <Field label="Email">
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" />
+        </Field>
+        <Field label="Role">
+          <Select value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="EMPLOYEE">Employee</option>
+            <option value="MANAGER">Manager</option>
+            {canAddAdmin && <option value="ADMIN">Admin</option>}
+          </Select>
+        </Field>
+        <Button type="submit" disabled={busy || !email.trim()} className="h-11">
+          {busy ? "Inviting…" : "Invite"}
+        </Button>
+      </form>
+      {msg && (
+        <div className="mt-4">
+          <Alert kind={msg.kind}>{msg.text}</Alert>
+        </div>
+      )}
+      {pending.length > 0 && (
+        <ul className="mt-4 divide-y divide-border text-sm">
+          {pending.map((i) => (
+            <li key={i.id} className="flex items-center justify-between gap-3 py-2">
+              <span className="min-w-0 truncate">
+                {i.email} <span className="text-muted-foreground">· {i.role.replace("org:", "")}</span>
+              </span>
+              <span className="flex shrink-0 gap-2">
+                {i.url && (
+                  <Button type="button" variant="secondary" onClick={() => navigator.clipboard.writeText(i.url!)}>
+                    Copy link
+                  </Button>
+                )}
+                <Button type="button" variant="secondary" onClick={() => revoke(i.id)}>
+                  Revoke
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

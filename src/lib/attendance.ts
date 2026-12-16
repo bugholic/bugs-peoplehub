@@ -3,7 +3,7 @@ import { db } from "./db";
 import { resolveApprover } from "./approvals";
 import { badRequest, conflict, notFound } from "./errors";
 import { addDays, eachDay, isWeekend, monthRange, parseIsoDate, toIsoDate, todayIso, zonedTimeToUtc } from "./dates";
-import { matchOffice } from "./geo";
+import { FLAG_HISTORY, locationFlags, matchOffice } from "./geo";
 import { holidaySet } from "./leave";
 import { metricsForLog, shiftContext, type Credit } from "./shifts";
 import { employeeTimeZone, locationWeekOff } from "./timezone";
@@ -130,6 +130,19 @@ async function officeGeofences() {
   return rows.map((l) => ({ id: l.id, name: l.name, latitude: l.latitude!, longitude: l.longitude!, radiusMeters: l.radiusMeters }));
 }
 
+/** Compares this fix with the employee's last few check-ins; see locationFlags() in geo.ts. */
+async function spoofFlags(employeeId: string, location: PunchLocation | null, now: Date) {
+  if (!location) return [];
+  const prior = await db.attendanceSession.findMany({
+    where: { attendanceLog: { employeeId }, checkInLatitude: { not: null }, checkInLongitude: { not: null } },
+    orderBy: { checkIn: "desc" },
+    take: FLAG_HISTORY,
+    select: { checkIn: true, checkInLatitude: true, checkInLongitude: true, checkInAccuracy: true },
+  });
+  const history = prior.map((p) => ({ latitude: p.checkInLatitude!, longitude: p.checkInLongitude!, accuracy: p.checkInAccuracy, at: p.checkIn }));
+  return locationFlags({ ...location, at: now }, history);
+}
+
 /**
  * Starts a work session. Allowed again after checking out, so a day can have several sessions.
  * Inside an office geofence the session is OFFICE; anywhere else, or with no location, it's REMOTE.
@@ -139,6 +152,7 @@ export async function checkIn(employeeId: string, location: PunchLocation | null
   const date = parseIsoDate(todayIso(now, tz));
   const office = matchOffice(location, await officeGeofences());
   const mode: SessionMode = office ? "OFFICE" : "REMOTE";
+  const flags = await spoofFlags(employeeId, location, now);
   // Read outside the transaction: interactive transactions time out after 5s.
   const shift = await shiftContext(employeeId, date, date, tz);
   return db.$transaction(async (tx) => {
@@ -161,6 +175,7 @@ export async function checkIn(employeeId: string, location: PunchLocation | null
         checkInLatitude: location?.latitude ?? null,
         checkInLongitude: location?.longitude ?? null,
         checkInAccuracy: location?.accuracy ?? null,
+        locationFlags: flags,
       },
     });
     const firstIn = log.checkIn ?? now;
@@ -252,7 +267,7 @@ export const remoteRequestInclude = {
         where: { workMode: "REMOTE" },
         orderBy: { checkIn: "asc" },
         take: 1,
-        select: { checkInLatitude: true, checkInLongitude: true },
+        select: { checkInLatitude: true, checkInLongitude: true, locationFlags: true },
       },
     },
   },
@@ -268,6 +283,7 @@ export function serializeRemoteRequest(r: Prisma.RemoteWorkRequestGetPayload<{ i
     workedMinutes: r.remoteMinutes,
     latitude: r.attendanceLog.sessions[0]?.checkInLatitude ?? null,
     longitude: r.attendanceLog.sessions[0]?.checkInLongitude ?? null,
+    locationFlags: r.attendanceLog.sessions[0]?.locationFlags ?? [],
     status: r.status,
     approver: r.approver ? { id: r.approver.id, name: `${r.approver.firstName} ${r.approver.lastName}` } : null,
     decisionNote: r.decisionNote,
@@ -294,7 +310,7 @@ export async function getToday(employeeId: string, now = new Date()) {
 }
 
 /** One row per day of the month, with derived status. */
-export async function getMonth(employeeId: string, ym: string) {
+export async function getMonth(employeeId: string, ym: string, opts: { includeFlags?: boolean } = {}) {
   const { start, end } = monthRange(ym);
   const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { locationId: true } });
   if (!employee) throw notFound("Employee");
@@ -348,6 +364,8 @@ export async function getMonth(employeeId: string, ym: string) {
       remoteStatus: log?.remoteRequest?.status ?? null,
       openSince: (log && openSession(log.sessions)?.checkIn.toISOString()) ?? null,
       sessions: log?.sessions.map(serializeSession) ?? [],
+      // Only for someone reviewing another employee; the employee isn't shown their own flags.
+      locationFlags: opts.includeFlags ? [...new Set(log?.sessions.flatMap((x) => x.locationFlags) ?? [])] : [],
     };
   });
 }

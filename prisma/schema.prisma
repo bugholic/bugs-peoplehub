@@ -318,6 +318,8 @@ model AttendanceSession {
   checkOutLatitude  Float?
   checkOutLongitude Float?
   checkOutAccuracy  Float?
+  // Advisory spoof heuristics from src/lib/geo.ts locationFlags(), set at check-in. HR-only; never blocks a punch.
+  locationFlags     String[]      @default([])
 
   @@index([attendanceLogId])
   @@index([organizationId])
