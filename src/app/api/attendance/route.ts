@@ -8,6 +8,6 @@ export const GET = route(async (req) => {
   const q = parseQuery(monthQuery, req);
   const employeeId = q.employeeId ?? session.employeeId;
   if (employeeId !== session.employeeId) await assertCanViewEmployee(session, employeeId, "attendance");
-  const days = await getMonth(employeeId, q.month);
+  const days = await getMonth(employeeId, q.month, { includeFlags: employeeId !== session.employeeId });
   return NextResponse.json({ employeeId, month: q.month, days, summary: summarize(days) });
 });

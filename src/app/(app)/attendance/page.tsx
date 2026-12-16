@@ -28,6 +28,7 @@ type RemoteRequest = {
   workedMinutes: number;
   latitude: number | null;
   longitude: number | null;
+  locationFlags: string[];
   status: RequestStatus;
   approver: { name: string } | null;
 };
@@ -583,6 +584,11 @@ function RemoteWorkTab({ isHr, myId }: { isHr: boolean; myId?: string }) {
                   </a>
                 ) : (
                   <span className="text-muted-foreground">—</span>
+                )}
+                {scope === "all" && r.locationFlags.length > 0 && (
+                  <span className="mt-0.5 block text-[12px] font-medium text-amber-700 dark:text-amber-300" title={`Location heuristics: ${r.locationFlags.join(", ")}. Advisory; review the check-in point.`}>
+                    Location looks unusual
+                  </span>
                 )}
               </td>
               <td className="px-5 py-3">
