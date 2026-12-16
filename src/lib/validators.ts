@@ -93,6 +93,9 @@ export const employeeListQuery = z.object({
   q: z.string().trim().optional(),
   departmentId: id.optional(),
   locationId: id.optional(),
+  accessRoleId: id.optional(),
+  // "directory" = every employee in the organization (the Employees tab); default = L1 visibility.
+  scope: z.enum(["visible", "directory"]).default("visible"),
   status: z.enum(["ACTIVE", "INACTIVE", "ALL"]).default("ACTIVE"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

@@ -21,6 +21,7 @@ type AttendanceDay = Omit<PunchLog, "remoteRequest"> & {
 type AttendanceToday = AttendanceDay | null;
 type DepartmentMember = { id: string; name: string; photoUrl: string | null; designation: string | null; status: "IN" | "OUT" | "NOT_IN"; since: string | null };
 type DepartmentStatus = { department: { id: string; name: string } | null; members: DepartmentMember[] };
+type ReportsStatus = { members: DepartmentMember[] };
 type Holiday = { id: string; date: string; name: string };
 type LeaveRequest = {
   id: string;
@@ -49,6 +50,7 @@ type DashboardSnapshot = {
   me: Me;
   today: AttendanceToday;
   department: DepartmentStatus | null;
+  reports: ReportsStatus | null;
   holidays: Holiday[];
   pendingLeave: LeaveRequest[];
   pendingReg: Regularization[];
@@ -62,6 +64,7 @@ export default function DashboardPage() {
   const [me, setMe] = useState<Me | null>(snap?.me ?? null);
   const [today, setToday] = useState<AttendanceToday>(snap?.today ?? null);
   const [department, setDepartment] = useState<DepartmentStatus | null>(snap?.department ?? null);
+  const [reports, setReports] = useState<ReportsStatus | null>(snap?.reports ?? null);
   const [holidays, setHolidays] = useState<Holiday[]>(snap?.holidays ?? []);
   const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>(snap?.pendingLeave ?? []);
   const [pendingReg, setPendingReg] = useState<Regularization[]>(snap?.pendingReg ?? []);
@@ -86,9 +89,12 @@ export default function DashboardPage() {
       const regApprover = can("attendance.approve_team") || can("attendance.approve_all");
       const isHr = can("attendance.remote_approve");
 
-      const [attendance, dept, hol, leaveReqs, regReqs, remoteReqs] = await Promise.all([
+      // Only people with direct reports get this; reports never see their manager's status.
+      const hasReports = (meRes.employee?.directReports ?? 0) > 0;
+      const [attendance, dept, reportsRes, hol, leaveReqs, regReqs, remoteReqs] = await Promise.all([
         has("attendance") ? apiFetch<{ days: AttendanceDay[] }>(`/api/attendance?month=${month}`) : Promise.resolve({ days: [] }),
         has("attendance") ? apiFetch<DepartmentStatus>("/api/attendance/department", { cache: "no-store" }) : Promise.resolve(null),
+        has("attendance") && hasReports ? apiFetch<ReportsStatus>("/api/attendance/reports", { cache: "no-store" }) : Promise.resolve(null),
         has("leave") || has("attendance") ? apiFetch<{ items: Holiday[] }>(`/api/holidays?year=${year}`) : Promise.resolve({ items: [] }),
         has("leave") && leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
         has("attendance") && regApprover ? apiFetch<{ items: Regularization[] }>("/api/attendance/regularizations?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
@@ -99,6 +105,7 @@ export default function DashboardPage() {
         me: meRes,
         today: attendance.days.find((d) => d.date === todayIso()) ?? null,
         department: dept,
+        reports: reportsRes,
         holidays: hol.items.filter((h) => h.date >= todayIso()).slice(0, 5),
         pendingLeave: leaveReqs.items,
         pendingReg: regReqs.items,
@@ -108,6 +115,7 @@ export default function DashboardPage() {
       setSnapshot(SNAPSHOT_KEY, next);
       setToday(next.today);
       setDepartment(next.department);
+      setReports(next.reports);
       setHolidays(next.holidays);
       setPendingLeave(next.pendingLeave);
       setPendingReg(next.pendingReg);
@@ -240,6 +248,8 @@ export default function DashboardPage() {
         {has("attendance") && <TodayCard today={today} shift={me?.shift ?? null} busy={busy} notice={notice} onPunch={punch} />}
 
         {(has("leave") || has("attendance")) && <DepartmentCard department={department} canApplyLeave={has("leave")} />}
+
+        {has("attendance") && reports && reports.members.length > 0 && <ReportsCard members={reports.members} />}
 
         {pendingCount > 0 && (
           <Card className="lg:col-span-3">
@@ -480,6 +490,37 @@ const STATUS: Record<DepartmentMember["status"], { label: string; dot: string }>
   NOT_IN: { label: "Not checked in", dot: "bg-muted-foreground/40" },
 };
 
+function MemberList({ members }: { members: DepartmentMember[] }) {
+  return (
+    <ul className="-mx-2 max-h-80 divide-y divide-border overflow-y-auto">
+      {members.map((m) => (
+        <li key={m.id} className="flex items-center gap-3 px-2 py-2.5">
+          <Avatar name={m.name} photoUrl={m.photoUrl} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-foreground">{m.name}</p>
+            {m.designation && <p className="truncate text-xs text-muted-foreground">{m.designation}</p>}
+          </div>
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <span className={`size-2 rounded-full ${STATUS[m.status].dot}`} />
+            {STATUS[m.status].label}
+            {m.since && <span className="tabular-nums">· {formatTime(new Date(m.since))}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReportsCard({ members }: { members: DepartmentMember[] }) {
+  const inCount = members.filter((m) => m.status === "IN").length;
+  return (
+    <Card className="lg:col-span-3">
+      <CardTitle action={<span className="text-xs text-muted-foreground">{inCount} of {members.length} in</span>}>My team</CardTitle>
+      <MemberList members={members} />
+    </Card>
+  );
+}
+
 function DepartmentCard({ department, canApplyLeave }: { department: DepartmentStatus | null; canApplyLeave: boolean }) {
   const members = department?.members ?? [];
   const inCount = members.filter((m) => m.status === "IN").length;
@@ -503,22 +544,7 @@ function DepartmentCard({ department, canApplyLeave }: { department: DepartmentS
           ) : members.length === 0 ? (
             <p className="text-sm text-muted-foreground">No one else is in your department.</p>
           ) : (
-            <ul className="-mx-2 max-h-80 divide-y divide-border overflow-y-auto">
-              {members.map((m) => (
-                <li key={m.id} className="flex items-center gap-3 px-2 py-2.5">
-                  <Avatar name={m.name} photoUrl={m.photoUrl} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground">{m.name}</p>
-                    {m.designation && <p className="truncate text-xs text-muted-foreground">{m.designation}</p>}
-                  </div>
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className={`size-2 rounded-full ${STATUS[m.status].dot}`} />
-                    {STATUS[m.status].label}
-                    {m.since && <span className="tabular-nums">· {formatTime(new Date(m.since))}</span>}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <MemberList members={members} />
           )}
         </>
       )}

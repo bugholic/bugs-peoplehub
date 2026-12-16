@@ -7,7 +7,7 @@ import { nextEmpCode } from "@/lib/org";
 import { assertWithinEmployeeLimit } from "@/lib/subscription";
 import { employeeCreateSchema, employeeListQuery, parseQuery } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
-import { visibilityFor, visibleManager, visibleWhere } from "@/lib/visibility";
+import { canSee, visibilityFor, visibleManager, visibleWhere } from "@/lib/visibility";
 
 function serialize<T extends { joinDate: Date }>(e: T) {
   return { ...e, joinDate: toIsoDate(e.joinDate) };
@@ -27,6 +27,7 @@ const summary = {
   designation: { select: { id: true, name: true } },
   location: { select: { id: true, name: true } },
   reportingManagerId: true,
+  accessRole: { select: { id: true, name: true } },
 } satisfies Prisma.EmployeeSelect;
 
 export const GET = route(async (req) => {
@@ -37,10 +38,11 @@ export const GET = route(async (req) => {
   // L1 visibility: without an org-wide permission only self, manager and direct reports.
   const visibility = await visibilityFor(session);
   const where: Prisma.EmployeeWhereInput = {
-    ...visibleWhere(visibility),
+    ...(q.scope === "directory" ? {} : visibleWhere(visibility)),
     status,
     departmentId: q.departmentId,
     locationId: q.locationId,
+    accessRoleId: q.accessRoleId,
     ...(q.q
       ? {
           OR: [
@@ -65,7 +67,16 @@ export const GET = route(async (req) => {
   ]);
 
   return NextResponse.json({
-    items: items.map((e) => serialize({ ...e, reportingManagerId: visibleManager(visibility, e.reportingManagerId) })),
+    items: items.map((e) =>
+      serialize({
+        ...e,
+        // Directory scope lists people outside the viewer's L1 set: they get name, code, email, department, role, but not contact details or reporting line.
+        phone: canSee(visibility, e.id) ? e.phone : null,
+        // Whether the viewer may open the profile page (it 404s outside L1 visibility).
+        viewable: canSee(visibility, e.id),
+        reportingManagerId: visibleManager(visibility, e.reportingManagerId),
+      }),
+    ),
     total,
     page: q.page,
     pageSize: q.pageSize,

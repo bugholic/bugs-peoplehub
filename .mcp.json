@@ -1,0 +1,12 @@
+{
+	"mcpServers": {
+		"dokploy-mcp": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"@dokploy/mcp@latest"
+			]
+		}
+	}
+}
