@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combineWorkMode, deriveDayStatus, validateRegularization, workedMinutes } from "@/lib/attendance";
+import { combineWorkMode, deriveDayStatus, MAX_PUNCH_AGE_MS, resolvePunchTime, validateRegularization, workedMinutes } from "@/lib/attendance";
 import { ApiError } from "@/lib/errors";
 
 describe("combineWorkMode", () => {
@@ -82,5 +82,30 @@ describe("workedMinutes", () => {
 
   it("never goes negative", () => {
     expect(workedMinutes(new Date("2026-10-19T12:30:00Z"), new Date("2026-10-19T03:30:00Z"))).toBe(0);
+  });
+});
+
+describe("resolvePunchTime", () => {
+  const now = new Date("2026-12-17T10:00:00Z");
+
+  it("uses server time when the client sends none", () => {
+    expect(resolvePunchTime(null, now)).toBe(now);
+  });
+
+  it("keeps an earlier device timestamp (an offline punch)", () => {
+    const tapped = new Date("2026-12-17T08:15:00Z");
+    expect(resolvePunchTime(tapped, now)).toBe(tapped);
+  });
+
+  it("clamps a slightly fast device clock to server time", () => {
+    expect(resolvePunchTime(new Date("2026-12-17T10:03:00Z"), now)).toBe(now);
+  });
+
+  it("rejects a timestamp well in the future", () => {
+    expect(() => resolvePunchTime(new Date("2026-12-17T10:10:00Z"), now)).toThrow(/future/);
+  });
+
+  it("rejects a punch older than the outbox window", () => {
+    expect(() => resolvePunchTime(new Date(now.getTime() - MAX_PUNCH_AGE_MS - 1000), now)).toThrow(/too old/);
   });
 });
