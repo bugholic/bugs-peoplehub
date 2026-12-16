@@ -320,6 +320,9 @@ model AttendanceSession {
   checkOutAccuracy  Float?
   // Advisory spoof heuristics from src/lib/geo.ts locationFlags(), set at check-in. HR-only; never blocks a punch.
   locationFlags     String[]      @default([])
+  // Client-generated UUIDs sent by the mobile app's offline outbox; make a replayed punch idempotent.
+  checkInClientId   String?       @unique
+  checkOutClientId  String?       @unique
 
   @@index([attendanceLogId])
   @@index([organizationId])

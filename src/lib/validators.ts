@@ -188,17 +188,45 @@ export const punchLocationSchema = z.object({
   accuracy: z.number().min(0).optional(),
 });
 
-/** The punch body is optional: no body (location unavailable or denied) means null. */
-export async function readPunchLocation(req: Request) {
+/**
+ * Punch body: a location (both coordinates or neither) plus, from the mobile offline outbox, a client-generated
+ * `clientId` (idempotency key) and `occurredAt` (when the user actually tapped; the server clamps it, see resolvePunchTime).
+ */
+const punchBodySchema = z
+  .object({
+    latitude: latitude.optional(),
+    longitude: longitude.optional(),
+    accuracy: z.number().min(0).optional(),
+    clientId: z.uuid().optional(),
+    occurredAt: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine((b) => (b.latitude === undefined) === (b.longitude === undefined), "latitude and longitude go together");
+
+export type PunchRequest = {
+  location: { latitude: number; longitude: number; accuracy?: number } | null;
+  clientId: string | null;
+  occurredAt: Date | null;
+};
+
+/** The punch body is optional: no body means no location, no client id and server time. */
+export async function readPunch(req: Request): Promise<PunchRequest> {
   const text = await req.text();
-  if (!text.trim()) return null;
+  if (!text.trim()) return { location: null, clientId: null, occurredAt: null };
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
     throw badRequest("Body must be valid JSON");
   }
-  return punchLocationSchema.parse(body);
+  const parsed = punchBodySchema.parse(body);
+  return {
+    location:
+      parsed.latitude !== undefined && parsed.longitude !== undefined
+        ? { latitude: parsed.latitude, longitude: parsed.longitude, accuracy: parsed.accuracy }
+        : null,
+    clientId: parsed.clientId ?? null,
+    occurredAt: parsed.occurredAt ? new Date(parsed.occurredAt) : null,
+  };
 }
 
 const timeZone = z.string().refine(isValidTimeZone, "Must be an IANA time zone, e.g. Asia/Kolkata");
