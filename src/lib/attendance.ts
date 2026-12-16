@@ -63,6 +63,25 @@ export function combineWorkMode(day: DayMode | null, session: SessionMode): DayM
   return "HYBRID";
 }
 
+/** Phone clocks run a little fast; anything further ahead than this is rejected rather than clamped. */
+const PUNCH_CLOCK_SKEW_MS = 5 * 60_000;
+/** How long a punch can sit in the mobile outbox before the server refuses it (use a regularization instead). */
+export const MAX_PUNCH_AGE_MS = 48 * 60 * 60_000;
+
+/**
+ * The instant a punch is recorded at. Online punches send no `occurredAt` and get server time; the mobile offline
+ * outbox sends when the user actually tapped. The device clock is untrusted, so it must not be in the future
+ * (small skew is clamped to server time) or older than MAX_PUNCH_AGE_MS.
+ */
+export function resolvePunchTime(occurredAt: Date | null, serverNow: Date): Date {
+  if (!occurredAt) return serverNow;
+  const ahead = occurredAt.getTime() - serverNow.getTime();
+  if (ahead > PUNCH_CLOCK_SKEW_MS) throw badRequest("Punch time is in the future; check your device clock", "PUNCH_IN_FUTURE");
+  if (ahead > 0) return serverNow;
+  if (-ahead > MAX_PUNCH_AGE_MS) throw badRequest("This punch is too old to sync; file a regularization instead", "PUNCH_TOO_OLD");
+  return occurredAt;
+}
+
 export function validateRegularization(date: string, today: string, checkIn: Date, checkOut: Date) {
   if (date > today) throw badRequest("You can't regularize a future date", "FUTURE_DATE");
   if (checkOut <= checkIn) throw badRequest("Check-out must be after check-in", "INVALID_TIMES");
@@ -130,6 +149,17 @@ async function officeGeofences() {
   return rows.map((l) => ({ id: l.id, name: l.name, latitude: l.latitude!, longitude: l.longitude!, radiusMeters: l.radiusMeters }));
 }
 
+/** The day's log if this employee already recorded a punch with this client id, else null. */
+async function replayedLog(employeeId: string, where: { checkInClientId: string | null } | { checkOutClientId: string | null }) {
+  const [clientId] = Object.values(where);
+  if (!clientId) return null;
+  const hit = await db.attendanceSession.findFirst({
+    where: { ...where, attendanceLog: { employeeId } },
+    select: { attendanceLogId: true },
+  });
+  return hit ? db.attendanceLog.findUniqueOrThrow({ where: { id: hit.attendanceLogId }, include: logInclude }) : null;
+}
+
 /** Compares this fix with the employee's last few check-ins; see locationFlags() in geo.ts. */
 async function spoofFlags(employeeId: string, location: PunchLocation | null, now: Date) {
   if (!location) return [];
@@ -147,7 +177,10 @@ async function spoofFlags(employeeId: string, location: PunchLocation | null, no
  * Starts a work session. Allowed again after checking out, so a day can have several sessions.
  * Inside an office geofence the session is OFFICE; anywhere else, or with no location, it's REMOTE.
  */
-export async function checkIn(employeeId: string, location: PunchLocation | null, now = new Date()) {
+export async function checkIn(employeeId: string, location: PunchLocation | null, now = new Date(), clientId: string | null = null) {
+  // A replayed offline punch (same client id) returns the log as it is instead of failing with ALREADY_CHECKED_IN.
+  const replay = await replayedLog(employeeId, { checkInClientId: clientId });
+  if (replay) return replay;
   const tz = await employeeTimeZone(employeeId);
   const date = parseIsoDate(todayIso(now, tz));
   const office = matchOffice(location, await officeGeofences());
@@ -164,11 +197,16 @@ export async function checkIn(employeeId: string, location: PunchLocation | null
     });
     await lockLog(tx, id);
     const log = await tx.attendanceLog.findUniqueOrThrow({ where: { id }, include: logInclude });
+    if (clientId && log.sessions.some((s) => s.checkInClientId === clientId)) return log;
     if (openSession(log.sessions)) throw conflict("You're already checked in", "ALREADY_CHECKED_IN");
+    if (log.sessions.some((s) => s.checkIn >= now || (s.checkOut && s.checkOut > now))) {
+      throw conflict("This punch is earlier than one already recorded for the day", "PUNCH_OUT_OF_ORDER");
+    }
 
     await tx.attendanceSession.create({
       data: {
         attendanceLogId: id,
+        checkInClientId: clientId,
         checkIn: now,
         workMode: mode,
         officeLocationId: office?.id ?? null,
@@ -196,7 +234,9 @@ export const MAX_OVERNIGHT_MS = 16 * 60 * 60_000;
  * Ending a remote session raises the day's remote work request for HR, or adds the time to it;
  * a request HR already decided goes back to PENDING so the new time gets reviewed too.
  */
-export async function checkOut(employeeId: string, location: PunchLocation | null, now = new Date()) {
+export async function checkOut(employeeId: string, location: PunchLocation | null, now = new Date(), clientId: string | null = null) {
+  const replay = await replayedLog(employeeId, { checkOutClientId: clientId });
+  if (replay) return replay;
   const tz = await employeeTimeZone(employeeId);
   const today = parseIsoDate(todayIso(now, tz));
   const shift = await shiftContext(employeeId, addDays(today, -1), today, tz);
@@ -217,12 +257,14 @@ export async function checkOut(employeeId: string, location: PunchLocation | nul
     const log = existing && (await tx.attendanceLog.findUniqueOrThrow({ where: { id: existing.id }, include: logInclude }));
     const session = log && openSession(log.sessions);
     if (!log || !session) throw conflict("You're not checked in", "NOT_CHECKED_IN");
+    if (now < session.checkIn) throw conflict("This check-out is earlier than the check-in", "PUNCH_OUT_OF_ORDER");
 
     const minutes = workedMinutes(session.checkIn, now);
     await tx.attendanceSession.update({
       where: { id: session.id },
       data: {
         checkOut: now,
+        checkOutClientId: clientId,
         checkOutLatitude: location?.latitude ?? null,
         checkOutLongitude: location?.longitude ?? null,
         checkOutAccuracy: location?.accuracy ?? null,
