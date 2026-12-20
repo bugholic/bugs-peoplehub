@@ -103,7 +103,6 @@ const BADGE_COLORS: Record<string, string> = {
   INACTIVE: NEUTRAL,
   OFFICE: "border-indigo-600/20 bg-indigo-50 text-indigo-700 dark:border-indigo-400/25 dark:bg-indigo-400/10 dark:text-indigo-300",
   REMOTE: "border-orange-600/20 bg-orange-50 text-orange-700 dark:border-orange-400/25 dark:bg-orange-400/10 dark:text-orange-300",
-  HYBRID: "border-teal-600/20 bg-teal-50 text-teal-700 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-300",
 };
 
 /** Status pill: colour comes from the status key, label defaults to "Half day leave"-style text. */

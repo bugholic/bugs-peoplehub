@@ -256,9 +256,9 @@ components:
           items: { $ref: "#/components/schemas/AttendanceSession" }
     DayWorkMode:
       type: string
-      enum: [OFFICE, REMOTE, HYBRID]
+      enum: [OFFICE, REMOTE]
       nullable: true
-      description: "OFFICE or REMOTE when every session of the day was; HYBRID when they differ"
+      description: "Mode of the day's latest session; always OFFICE or REMOTE, never a mix"
     AttendanceSession:
       type: object
       description: One check-in to check-out stretch. A day can have several.
@@ -307,6 +307,14 @@ components:
           properties:
             id: { type: string }
             status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        checkOutMode: { type: string, enum: [OFFICE, REMOTE], nullable: true, description: "Check-out responses only: mode from the check-out location; null when location was unavailable" }
+        checkOutOffice:
+          type: object
+          nullable: true
+          description: "Check-out responses only: office geofence containing the check-out location"
+          properties:
+            id: { type: string }
+            name: { type: string }
     DaySnapshot: { type: object, nullable: true, description: "A day as recorded; null = nothing recorded", properties: { checkIn: { type: string, format: date-time, nullable: true }, checkOut: { type: string, format: date-time, nullable: true }, workedMinutes: { type: integer } } }
     AttendanceEdit:
       type: object
@@ -1456,7 +1464,10 @@ paths:
     post:
       tags: [Attendance]
       summary: End the open work session
-      description: Checking out of a REMOTE session sends the day's remote work request to HR (admins), or adds the time to it. A request HR already decided goes back to PENDING when more remote time is added.
+      description: >-
+        Checking out of a REMOTE session sends the day's remote work request to HR (admins), or adds the time to it.
+        A request HR already decided goes back to PENDING when more remote time is added. The response also reports
+        checkOutMode and checkOutOffice from the check-out location so the app can show where the check-out happened.
       requestBody:
         content:
           application/json:
