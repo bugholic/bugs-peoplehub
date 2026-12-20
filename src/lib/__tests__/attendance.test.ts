@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { combineWorkMode, deriveDayStatus, MAX_PUNCH_AGE_MS, resolvePunchTime, validateRegularization, workedMinutes } from "@/lib/attendance";
+import { combineWorkMode, deriveDayStatus, effectiveDayMode, MAX_PUNCH_AGE_MS, resolvePunchTime, validateRegularization, workedMinutes } from "@/lib/attendance";
 import { ApiError } from "@/lib/errors";
 
 describe("combineWorkMode", () => {
-  it("takes the first session's mode", () => {
-    expect(combineWorkMode(null, "REMOTE")).toBe("REMOTE");
+  it("uses the session's mode", () => {
+    expect(combineWorkMode("REMOTE")).toBe("REMOTE");
+    expect(combineWorkMode("OFFICE")).toBe("OFFICE");
+  });
+});
+
+describe("effectiveDayMode", () => {
+  it("follows the latest session instead of mixing office and remote", () => {
+    expect(effectiveDayMode("OFFICE", [{ workMode: "OFFICE" }, { workMode: "REMOTE" }])).toBe("REMOTE");
+    expect(effectiveDayMode("HYBRID", [{ workMode: "REMOTE" }, { workMode: "OFFICE" }])).toBe("OFFICE");
   });
 
-  it("stays put while sessions match", () => {
-    expect(combineWorkMode("OFFICE", "OFFICE")).toBe("OFFICE");
-  });
-
-  it("becomes HYBRID once office and remote mix, and stays HYBRID", () => {
-    expect(combineWorkMode("OFFICE", "REMOTE")).toBe("HYBRID");
-    expect(combineWorkMode("HYBRID", "OFFICE")).toBe("HYBRID");
+  it("skips sessions without a mode and falls back to a non-hybrid stored mode", () => {
+    expect(effectiveDayMode("HYBRID", [{ workMode: "OFFICE" }, { workMode: null }])).toBe("OFFICE");
+    expect(effectiveDayMode("HYBRID", [])).toBeNull();
+    expect(effectiveDayMode(null, [])).toBeNull();
+    expect(effectiveDayMode("REMOTE", [])).toBe("REMOTE");
   });
 });
 

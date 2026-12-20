@@ -403,3 +403,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-13 | T9 | No mobile change. M4 note: notifications are also emailed when `EMAIL_PROVIDER` is set |
 | 2026-12-13 | X5 | No mobile change. M4 email note: per-organization sender (web Settings), new permission `org.email` |
 | 2026-12-14 | X6 | No mobile change. New permission key `org.mcp` (M0: just another key in `permissions`); web-only MCP connection guide in Settings |
+| 2026-12-20 | X7 | API: day `workMode` is now always `OFFICE`/`REMOTE` (latest session; `HYBRID` no longer returned by `/api/attendance` or punch responses) and `POST /api/attendance/check-out` adds `checkOutMode: "OFFICE"\|"REMOTE"\|null` and `checkOutOffice: {id,name}\|null` to its response so the client can show where the check-out was seen. Web update only; mobile not changed |

@@ -55,12 +55,20 @@ export function deriveDayStatus({ date, today, hasLog, holiday, weekOff, leave, 
 }
 
 export type SessionMode = "OFFICE" | "REMOTE";
-export type DayMode = SessionMode | "HYBRID";
+export type DayMode = SessionMode;
 
-/** The day's mode after adding a session: unchanged if it matches, HYBRID once office and remote mix. */
-export function combineWorkMode(day: DayMode | null, session: SessionMode): DayMode {
-  if (!day || day === session) return session;
-  return "HYBRID";
+/** The day's shown mode: the latest session's mode, never a HYBRID mix. */
+export function combineWorkMode(session: SessionMode): DayMode {
+  return session;
+}
+
+/** Latest session's OFFICE/REMOTE (sessions oldest to newest); the stored mode only as a fallback. */
+export function effectiveDayMode(stored: string | null | undefined, sessions: { workMode: string | null }[]): DayMode | null {
+  for (let i = sessions.length - 1; i >= 0; i -= 1) {
+    const mode = sessions[i].workMode;
+    if (mode === "OFFICE" || mode === "REMOTE") return mode;
+  }
+  return stored === "OFFICE" || stored === "REMOTE" ? stored : null;
 }
 
 /** Phone clocks run a little fast; anything further ahead than this is rejected rather than clamped. */
@@ -122,7 +130,7 @@ export function serializeLog(log: LogWithRefs) {
     checkIn: log.checkIn?.toISOString() ?? null,
     checkOut: log.checkOut?.toISOString() ?? null,
     workedMinutes: log.workedMinutes,
-    workMode: log.workMode,
+    workMode: effectiveDayMode(log.workMode, log.sessions),
     autoClosed: log.autoClosed,
     edited: log.edited,
     lateMinutes: log.lateMinutes,
@@ -147,6 +155,12 @@ async function lockLog(tx: Pick<Prisma.TransactionClient, "$queryRaw">, logId: s
 async function officeGeofences() {
   const rows = await db.location.findMany({ where: { latitude: { not: null }, longitude: { not: null } } });
   return rows.map((l) => ({ id: l.id, name: l.name, latitude: l.latitude!, longitude: l.longitude!, radiusMeters: l.radiusMeters }));
+}
+
+/** The office geofence containing `location`, or null (outside all of them, or no location = remote). */
+export async function matchOfficeAt(location: PunchLocation | null) {
+  if (!location) return null;
+  return matchOffice(location, await officeGeofences());
 }
 
 /** The day's log if this employee already recorded a punch with this client id, else null. */
@@ -183,7 +197,7 @@ export async function checkIn(employeeId: string, location: PunchLocation | null
   if (replay) return replay;
   const tz = await employeeTimeZone(employeeId);
   const date = parseIsoDate(todayIso(now, tz));
-  const office = matchOffice(location, await officeGeofences());
+  const office = await matchOfficeAt(location);
   const mode: SessionMode = office ? "OFFICE" : "REMOTE";
   const flags = await spoofFlags(employeeId, location, now);
   // Read outside the transaction: interactive transactions time out after 5s.
@@ -220,7 +234,7 @@ export async function checkIn(employeeId: string, location: PunchLocation | null
     const metrics = metricsForLog(shift, { ...log, checkIn: firstIn, sessions: [...log.sessions, { checkIn: now, checkOut: null }] });
     return tx.attendanceLog.update({
       where: { id },
-      data: { checkIn: firstIn, checkOut: null, status: "PRESENT", workMode: combineWorkMode(log.workMode, mode), ...metrics },
+      data: { checkIn: firstIn, checkOut: null, status: "PRESENT", workMode: combineWorkMode(mode), ...metrics },
       include: logInclude,
     });
   }, TX_OPTIONS);
@@ -402,7 +416,7 @@ export async function getMonth(employeeId: string, ym: string, opts: { includeFl
       autoClosed: log?.autoClosed ?? false,
       edited: log?.edited ?? false,
       leaveType: leave?.type ?? null,
-      workMode: log?.workMode ?? null,
+      workMode: effectiveDayMode(log?.workMode, log?.sessions ?? []),
       remoteStatus: log?.remoteRequest?.status ?? null,
       openSince: (log && openSession(log.sessions)?.checkIn.toISOString()) ?? null,
       sessions: log?.sessions.map(serializeSession) ?? [],

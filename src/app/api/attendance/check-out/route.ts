@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, route } from "@/lib/authz";
 import { readPunch } from "@/lib/validators";
-import { checkOut, resolvePunchTime, serializeLog } from "@/lib/attendance";
+import { checkOut, matchOfficeAt, resolvePunchTime, serializeLog } from "@/lib/attendance";
 import { addDays, parseIsoDate, todayIso } from "@/lib/dates";
 import { employeeTimeZone } from "@/lib/timezone";
 import { onRemoteSubmitted } from "@/lib/notification-events";
@@ -23,5 +23,11 @@ export const POST = route(async (req) => {
   if (log.remoteRequest?.status === "PENDING" && !pendingBefore.some((p) => p.id === log.remoteRequest!.id)) {
     await onRemoteSubmitted(log.remoteRequest.id, session.organizationId);
   }
-  return NextResponse.json(serializeLog(log));
+  // Tell the caller where the check-out happened so the app can show it and flag a mismatch.
+  const checkOutOffice = await matchOfficeAt(location);
+  return NextResponse.json({
+    ...serializeLog(log),
+    checkOutMode: location ? (checkOutOffice ? "OFFICE" : "REMOTE") : null,
+    checkOutOffice: checkOutOffice ? { id: checkOutOffice.id, name: checkOutOffice.name } : null,
+  });
 });
