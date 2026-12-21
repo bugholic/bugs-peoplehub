@@ -221,6 +221,8 @@ enum AdjustmentKind {
   MANUAL
   // Automatic correction when a leave type's annualQuota changed
   QUOTA_CHANGE
+  // Automatic correction of join-year proration when the organization's year cycle changed
+  CYCLE_CHANGE
 }
 
 /**
@@ -417,6 +419,9 @@ model Organization {
   // Org-wide switch for the optional Google Calendar card on the home screen (src/lib/calendar.ts).
   // Off: nobody is asked and Google is never called; each person's Employee.calendarOptIn is kept for when it's back on.
   calendarEnabled Boolean @default(true)
+  // First month (1-12) of the company's year cycle (src/lib/year-cycle.ts): 1 = January-December, 4 = April-March.
+  // Leave balances, proration, carry-forward and holiday lists follow it; a year N means the cycle that starts in year N.
+  yearStartMonth Int @default(1)
   // Company email domain (lowercase, e.g. "acme.com"). Anyone signing in with a verified address on it is added to this
   // org as a member (src/lib/domain-join.ts); also scopes the "Add an existing user" picker. Unique: one org per domain.
   emailDomain String? @unique

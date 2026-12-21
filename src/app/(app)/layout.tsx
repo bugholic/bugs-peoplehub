@@ -4,19 +4,21 @@ import { requirePageSession } from "@/lib/authz";
 import { AppSidebar, SiteHeader } from "@/components/nav-sidebar";
 import { ApiCacheScope } from "@/components/api-cache-scope";
 import { TimeZoneScope } from "@/components/time-zone-scope";
-import { employeeTimeZone } from "@/lib/timezone";
+import { YearCycleScope } from "@/components/year-cycle-scope";
+import { employeeTimeZone, organizationYearStart } from "@/lib/timezone";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requirePageSession();
   // shadcn's SidebarProvider persists expanded/collapsed in this cookie; read it so SSR matches.
   const sidebarOpen = (await cookies()).get("sidebar_state")?.value !== "false";
-  const timeZone = await employeeTimeZone(session.employeeId);
+  const [timeZone, yearStartMonth] = await Promise.all([employeeTimeZone(session.employeeId), organizationYearStart(session.organizationId)]);
 
   return (
     <SidebarProvider defaultOpen={sidebarOpen}>
       <ApiCacheScope scope={`${session.userId}:${session.organizationId}`} />
       <TimeZoneScope timeZone={timeZone} />
+      <YearCycleScope startMonth={yearStartMonth} />
       <AppSidebar session={session} />
       <SidebarInset className="min-w-0">
         <SiteHeader />

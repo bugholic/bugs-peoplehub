@@ -263,7 +263,13 @@ export const attendanceImportSchema = z
 export const attendanceEditsQuery = z.object({ employeeId: z.string().min(1), month: z.string().regex(/^\d{4}-\d{2}$/).optional() });
 
 export const organizationSettingsSchema = z
-  .object({ timeZone, weekOff, calendarEnabled: z.boolean() })
+  .object({
+    timeZone,
+    weekOff,
+    calendarEnabled: z.boolean(),
+    // First month of the company's year cycle (src/lib/year-cycle.ts): 1 = January-December, 4 = April-March.
+    yearStartMonth: z.number().int().min(1, "Pick a month from 1 (January) to 12 (December)").max(12, "Pick a month from 1 (January) to 12 (December)"),
+  })
   .partial()
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");

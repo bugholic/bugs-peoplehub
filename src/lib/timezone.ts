@@ -1,6 +1,7 @@
 import { db, dbUnscoped, currentOrganizationId } from "./db";
-import { APP_TZ } from "./dates";
+import { APP_TZ, todayIso } from "./dates";
 import { DEFAULT_WEEK_OFF } from "./week-off";
+import { DEFAULT_YEAR_START_MONTH, cycleYearOf } from "./year-cycle";
 
 export { isValidTimeZone } from "./dates";
 
@@ -31,6 +32,19 @@ export async function organizationWeekOff(organizationId?: string): Promise<stri
   const id = organizationId ?? (await currentOrganizationId());
   const org = await dbUnscoped.organization.findUnique({ where: { id }, select: { weekOff: true } });
   return org?.weekOff ?? DEFAULT_WEEK_OFF;
+}
+
+/** First month (1-12) of the active organization's year cycle (src/lib/year-cycle.ts); 1 = January-December. */
+export async function organizationYearStart(organizationId?: string): Promise<number> {
+  const id = organizationId ?? (await currentOrganizationId());
+  const org = await dbUnscoped.organization.findUnique({ where: { id }, select: { yearStartMonth: true } });
+  return org?.yearStartMonth ?? DEFAULT_YEAR_START_MONTH;
+}
+
+/** The cycle year today falls in, for the active organization (in its time zone). */
+export async function currentCycleYear(organizationId?: string): Promise<number> {
+  const [start, tz] = await Promise.all([organizationYearStart(organizationId), organizationTimeZone(organizationId)]);
+  return cycleYearOf(todayIso(new Date(), tz), start);
 }
 
 export async function locationWeekOff(locationId: string | null): Promise<string> {
