@@ -265,6 +265,25 @@ model Holiday {
   @@index([organizationId])
 }
 
+/**
+ * Company policy PDF shown to every member in the Policies card on the dashboard home.
+ * Managed by admins (policies.manage) from the same card; the bytes live in object storage
+ * at policyKey(organizationId, id) (src/lib/storage.ts), streamed by /api/policies/[id]/pdf.
+ */
+model Policy {
+  id             String   @id @default(cuid())
+  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String   @default("")
+  title          String
+  // Original file name and size, shown in the list next to the PDF link.
+  fileName       String
+  fileSize       Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
 model AttendanceLog {
   id               String              @id @default(cuid())
   // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
