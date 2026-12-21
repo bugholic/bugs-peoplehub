@@ -492,7 +492,7 @@ const STATUS: Record<DepartmentMember["status"], { label: string; dot: string }>
 
 function MemberList({ members }: { members: DepartmentMember[] }) {
   return (
-    <ul className="-mx-2 max-h-80 divide-y divide-border overflow-y-auto">
+    <ul className="-mx-2 max-h-80 min-h-0 divide-y divide-border overflow-y-auto">
       {members.map((m) => (
         <li key={m.id} className="flex items-center gap-3 px-2 py-2.5">
           <Avatar name={m.name} photoUrl={m.photoUrl} size="sm" />
@@ -525,15 +525,7 @@ function DepartmentCard({ department, canApplyLeave }: { department: DepartmentS
   const members = department?.members ?? [];
   const inCount = members.filter((m) => m.status === "IN").length;
   return (
-    <Card className="flex flex-col">
-      {canApplyLeave && (
-        <Button asChild className="mb-5 w-full">
-          <Link href="/leave">
-            <CalendarIcon size={16} />
-            Apply for leave
-          </Link>
-        </Button>
-      )}
+    <Card className="flex h-full flex-col">
       {department && (
         <>
           <CardTitle action={department.department && members.length > 0 ? <span className="text-xs text-muted-foreground">{inCount} of {members.length} in</span> : undefined}>
@@ -547,6 +539,16 @@ function DepartmentCard({ department, canApplyLeave }: { department: DepartmentS
             <MemberList members={members} />
           )}
         </>
+      )}
+      {canApplyLeave && (
+        <div className="mt-auto pt-5">
+          <Button asChild className="w-full">
+            <Link href="/leave">
+              <CalendarIcon size={16} />
+              Apply for leave
+            </Link>
+          </Button>
+        </div>
       )}
     </Card>
   );

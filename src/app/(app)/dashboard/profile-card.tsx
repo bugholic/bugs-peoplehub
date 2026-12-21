@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Avatar, Card } from "@/components/ui";
-import { BriefcaseIcon, MailIcon, OrgIcon, PinIcon } from "@/components/icons";
-import { formatDate } from "@/lib/dates";
+import { BriefcaseIcon, MailIcon, OrgIcon } from "@/components/icons";
 
 export type MeEmployee = {
   id: string;
@@ -34,12 +33,10 @@ export function ProfileCard({ employee, action }: { employee: MeEmployee; action
             <p className="truncate text-sm text-muted-foreground">
               {[employee.designation?.name, employee.department?.name].filter(Boolean).join(" · ") || "No designation yet"}
             </p>
-            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5"><BriefcaseIcon size={13} />{employee.empCode}</span>
-              <span className="inline-flex items-center gap-1.5"><MailIcon size={13} />{employee.email}</span>
-              {employee.location && <span className="inline-flex items-center gap-1.5"><PinIcon size={13} />{employee.location.name}</span>}
-              <span>Joined {formatDate(employee.joinDate)}</span>
-            </p>
+              <span className="inline-flex min-w-0 items-center gap-1.5"><MailIcon size={13} /><span className="truncate">{employee.email}</span></span>
+            </div>
           </div>
         </div>
 

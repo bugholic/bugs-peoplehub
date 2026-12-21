@@ -666,3 +666,29 @@ model EmployeeProfile {
 
   @@index([organizationId])
 }
+
+/**
+ * Idempotency-Key ledger (mobile offline sync). A mutation replayed from the phone's SQLite outbox carries
+ * its outbox id as `Idempotency-Key`; the first request claims the row (status null), and once the handler
+ * succeeds its response is stored, so a retry after a lost response gets the same answer instead of a second
+ * write. Failed requests release the claim. Rows are pruned by the daily job after IDEMPOTENCY_TTL_DAYS.
+ */
+model IdempotentRequest {
+  id             String    @id @default(cuid())
+  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String    @default("")
+  // Clerk user id: a key is only ever replayed to the user who sent it.
+  userId         String
+  key            String
+  method         String
+  path           String
+  // Null while the first request is still running.
+  status         Int?
+  body           String?
+  contentType    String?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  @@unique([organizationId, userId, key])
+  @@index([createdAt])
+}
