@@ -367,6 +367,12 @@ export const accessRoleSchema = z.object({
 
 export const accessRoleUpdateSchema = accessRoleSchema.partial();
 
+/** Permissions for a built-in org role (PUT /api/roles/defaults); `null` puts back the factory default. */
+export const builtInRoleSchema = z.object({
+  role: z.enum(["MANAGER", "EMPLOYEE"]),
+  permissions: z.array(z.string().refine(isPermission, "Unknown permission")).max(100).nullable(),
+});
+
 export const assignAccessRoleSchema = z.object({ accessRoleId: id.nullable() });
 
 export const balanceAdjustmentSchema = z.object({
