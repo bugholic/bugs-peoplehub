@@ -15,6 +15,21 @@ tags:
   - name: Jobs
 
 components:
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: >-
+        Optional, accepted on every POST/PATCH/PUT/DELETE (src/lib/idempotency.ts). The mobile app sends its
+        offline-outbox id so a replayed write runs at most once per organization + user: a retry after success
+        returns the stored response with `Idempotent-Replayed: true`; a retry while the first is still running
+        gets 409 `IDEMPOTENCY_IN_PROGRESS` (retry later); the same key on another method/path gets 422
+        `IDEMPOTENCY_KEY_REUSED`; a malformed key gets 400 `INVALID_IDEMPOTENCY_KEY`. Failed (4xx/5xx) attempts
+        are not stored, so a retry is validated again. Stored responses are kept 7 days.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._:-]{8,128}$"
   securitySchemes:
     sessionCookie:
       type: apiKey
@@ -1180,6 +1195,8 @@ paths:
     post:
       tags: [Leave]
       summary: Apply for leave, with one type or combined across several
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       description: |
         Send `leaveTypeId` for a single-type request. Send `parts` instead for a combined leave:
         the parts are laid over the range's working days in order (e.g. 12 days Casual, then
@@ -1290,6 +1307,8 @@ paths:
     post:
       tags: [Leave]
       summary: Approve a leave request (the applicant's manager or an admin; never the applicant)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:
@@ -1316,6 +1335,8 @@ paths:
     post:
       tags: [Leave]
       summary: Reject a leave request
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:
@@ -1342,6 +1363,8 @@ paths:
     post:
       tags: [Leave]
       summary: Cancel your own leave request (approved leave only before it starts)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
         "200":
           description: OK
@@ -1514,6 +1537,8 @@ paths:
     post:
       tags: [Attendance]
       summary: Approve a remote work request (admin only; never your own)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:
@@ -1540,6 +1565,8 @@ paths:
     post:
       tags: [Attendance]
       summary: Reject a remote work request (admin only; never your own)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:
@@ -1912,6 +1939,8 @@ paths:
     post:
       tags: [Attendance]
       summary: Request a correction to a past day's check-in/out
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -1942,6 +1971,8 @@ paths:
     post:
       tags: [Attendance]
       summary: Approve a regularization request and write the attendance log
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:
@@ -1964,6 +1995,8 @@ paths:
     post:
       tags: [Attendance]
       summary: Reject a regularization request
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         content:
           application/json:

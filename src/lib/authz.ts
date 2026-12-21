@@ -10,6 +10,7 @@ import { provisionEmployee } from "./provision";
 import { roleFromOrgRole, type Role, type Session } from "./session";
 import { effectivePermissions, type Permission } from "./permissions";
 import { getPlanAccess } from "./subscription";
+import { idempotent } from "./idempotency";
 import { MODULE_LABEL, moduleForApiPath, type ModuleKey } from "./plans";
 
 export { ApiError, badRequest, conflict, forbidden, notFound, unauthorized } from "./errors";
@@ -213,6 +214,11 @@ export function route<C = unknown>(fn: Handler<C>): Handler<C> {
             );
           }
         }
+      }
+      // Mobile offline sync replays queued writes with their outbox id as Idempotency-Key (src/lib/idempotency.ts).
+      const idempotencyKey = req.headers.get("idempotency-key");
+      if (idempotencyKey && req.method !== "GET" && req.method !== "HEAD") {
+        return await idempotent(req, idempotencyKey, () => fn(req, ctx));
       }
       return await fn(req, ctx);
     } catch (err) {
