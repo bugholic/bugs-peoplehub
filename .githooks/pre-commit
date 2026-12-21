@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refreshes the commit ledger in docs/DEVLOG.md (scripts/devlog.mjs) and adds it to this commit,
+# so every commit carries the ledger up to its parent. Never blocks a commit.
+# If DEVLOG.md has unstaged hand edits, the ledger is refreshed but not staged, so half-written
+# notes don't ride along in an unrelated commit.
+command -v node >/dev/null 2>&1 || exit 0
+root=$(git rev-parse --show-toplevel) || exit 0
+cd "$root" || exit 0
+if git diff --quiet -- docs/DEVLOG.md; then
+  node scripts/devlog.mjs >/dev/null 2>&1 && git add docs/DEVLOG.md
+else
+  node scripts/devlog.mjs >/dev/null 2>&1
+  echo "devlog: docs/DEVLOG.md has unstaged edits; ledger refreshed but not staged." >&2
+fi
+exit 0

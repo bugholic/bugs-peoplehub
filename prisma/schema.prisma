@@ -425,6 +425,10 @@ model Organization {
   // Company email domain (lowercase, e.g. "acme.com"). Anyone signing in with a verified address on it is added to this
   // org as a member (src/lib/domain-join.ts); also scopes the "Add an existing user" picker. Unique: one org per domain.
   emailDomain String? @unique
+  // The organization's own permissions for the built-in MANAGER / EMPLOYEE roles, edited on /roles:
+  // { "MANAGER"?: string[], "EMPLOYEE"?: string[] }. A missing key (or null) = the factory default in
+  // src/lib/permissions.ts. ADMIN is never stored: it always holds every permission.
+  roleDefaults Json?
   createdAt DateTime @default(now())
 }
 

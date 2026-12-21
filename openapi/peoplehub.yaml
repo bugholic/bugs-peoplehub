@@ -112,6 +112,18 @@ components:
           items: { $ref: "#/components/schemas/Permission" }
         memberCount: { type: integer, description: Active employees holding this role }
         updatedAt: { type: string, format: date-time }
+    BuiltInRole:
+      type: object
+      properties:
+        key: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE] }
+        name: { type: string, description: "Org admin, Manager or Member" }
+        description: { type: string }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/Permission" }
+        editable: { type: boolean, description: "false for ADMIN" }
+        customized: { type: boolean, description: "The organization has changed this role's permissions" }
+        memberCount: { type: integer, description: "Active members who get this access (admins, or that org role with no custom role)" }
     AccessRoleInput:
       type: object
       required: [name, permissions]
@@ -2063,7 +2075,7 @@ paths:
   /api/roles:
     get:
       tags: [Roles]
-      summary: List custom roles and the active members they can be assigned to (org admins only)
+      summary: List custom roles, the built-in roles and the active members roles can be assigned to (org admins only)
       responses:
         "200":
           description: OK
@@ -2075,6 +2087,10 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/AccessRole" }
+                  builtIn:
+                    type: array
+                    description: Org admin, Manager and Member, in that order, with what each grants people who have no custom role.
+                    items: { $ref: "#/components/schemas/BuiltInRole" }
                   members:
                     type: array
                     items:
@@ -2106,6 +2122,43 @@ paths:
               schema: { $ref: "#/components/schemas/AccessRole" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { description: "A role with this name already exists" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/roles/defaults:
+    put:
+      tags: [Roles]
+      summary: Set what a built-in org role (MANAGER or EMPLOYEE) grants members with no custom role (org admins only)
+      description: >-
+        Stored per organization in `Organization.roleDefaults`. `permissions: null` restores PeopleHub's default
+        for that role. ADMIN can't be changed: it always holds every permission. Members get the new access on
+        their next request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, permissions]
+              properties:
+                role: { type: string, enum: [MANAGER, EMPLOYEE] }
+                permissions:
+                  type: array
+                  nullable: true
+                  items: { $ref: "#/components/schemas/Permission" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role: { type: string, enum: [MANAGER, EMPLOYEE] }
+                  permissions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Permission" }
+                  customized: { type: boolean, description: "false when the role is back on PeopleHub's default" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/roles/{id}:

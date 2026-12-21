@@ -6,11 +6,13 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
+    "prepare": "node scripts/devlog.mjs --install-hooks",
     "start": "next start",
     "lint": "eslint",
     "db:seed": "tsx prisma/seed.ts",
     "email:test": "tsx scripts/send-test-email.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "devlog": "node scripts/devlog.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",

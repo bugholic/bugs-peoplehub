@@ -2,15 +2,27 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiFetch, errorMessage } from "@/lib/api-client";
-import { PERMISSION_GROUPS, ROLE_PRESETS, SELF_SERVICE, defaultPermissions, type Permission } from "@/lib/permissions";
+import { PERMISSION_GROUPS, ROLE_PRESETS, SELF_SERVICE, type Permission } from "@/lib/permissions";
 import { Alert, Avatar, Button, Card, EmptyState, Field, Input, Select, Spinner, Table, Tabs, cx } from "@/components/ui";
 import { CheckIcon, PlusIcon, SearchIcon, ShieldIcon } from "@/components/icons";
+import { Lock, RotateCcw, User, UserCog } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/confirm-dialog";
 
 type OrgRole = "ADMIN" | "MANAGER" | "EMPLOYEE";
 type AccessRole = { id: string; name: string; description: string | null; permissions: Permission[]; memberCount: number };
+/** Org admin / Manager / Member: their access applies to everyone with that org role and no custom role. */
+type BuiltInRole = {
+  key: OrgRole;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  editable: boolean;
+  customized: boolean;
+  memberCount: number;
+};
 type Member = {
   id: string;
   empCode: string;
@@ -22,26 +34,33 @@ type Member = {
   hasLogin: boolean;
   orgRole: OrgRole;
 };
-type Draft = { id: string | null; name: string; description: string; permissions: Set<Permission> };
+/** `builtIn` set = editing a built-in role (only its permissions); else a custom role, `id` null while new. */
+type Draft = { id: string | null; builtIn: OrgRole | null; name: string; description: string; permissions: Set<Permission> };
 type Msg = { kind: "error" | "success"; text: string } | null;
 
 const TABS = ["Roles", "Assign roles"] as const;
 const ORG_ROLE_LABEL: Record<OrgRole, string> = { ADMIN: "Org admin", MANAGER: "Manager", EMPLOYEE: "Member" };
 const TOTAL = PERMISSION_GROUPS.reduce((n, g) => n + g.permissions.length, 0);
 
-const emptyDraft = (): Draft => ({ id: null, name: "", description: "", permissions: new Set() });
-const toDraft = (r: AccessRole): Draft => ({ id: r.id, name: r.name, description: r.description ?? "", permissions: new Set(r.permissions) });
+const BUILT_IN_ICON = { ADMIN: ShieldIcon, MANAGER: UserCog, EMPLOYEE: User } as const;
+
+const emptyDraft = (): Draft => ({ id: null, builtIn: null, name: "", description: "", permissions: new Set() });
+const toDraft = (r: AccessRole): Draft => ({ id: r.id, builtIn: null, name: r.name, description: r.description ?? "", permissions: new Set(r.permissions) });
+const builtInDraft = (b: BuiltInRole): Draft => ({ id: null, builtIn: b.key, name: b.name, description: b.description, permissions: new Set(b.permissions) });
+const sameSet = (a: readonly Permission[], b: Set<Permission>) => a.length === b.size && a.every((p) => b.has(p));
 
 export function RolesManager() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Roles");
   const [roles, setRoles] = useState<AccessRole[] | null>(null);
+  const [builtIn, setBuiltIn] = useState<BuiltInRole[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await apiFetch<{ items: AccessRole[]; members: Member[] }>("/api/roles", { cache: "no-store" });
+      const r = await apiFetch<{ items: AccessRole[]; builtIn: BuiltInRole[]; members: Member[] }>("/api/roles", { cache: "no-store" });
       setRoles(r.items);
+      setBuiltIn(r.builtIn);
       setMembers(r.members);
     } catch (err) {
       setError(errorMessage(err));
@@ -64,9 +83,9 @@ export function RolesManager() {
       {!roles ? (
         <Spinner />
       ) : tab === "Roles" ? (
-        <RolesTab roles={roles} onChanged={load} />
+        <RolesTab roles={roles} builtIn={builtIn} onChanged={load} />
       ) : (
-        <AssignTab roles={roles} members={members} onChanged={load} onCreateRole={() => setTab("Roles")} />
+        <AssignTab roles={roles} builtIn={builtIn} members={members} onChanged={load} onCreateRole={() => setTab("Roles")} />
       )}
     </div>
   );
@@ -74,14 +93,22 @@ export function RolesManager() {
 
 /* ----------------------------------------------------------------------------------- Roles */
 
-function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => Promise<void> }) {
-  const [draft, setDraft] = useState<Draft>(() => (roles[0] ? toDraft(roles[0]) : emptyDraft()));
+function RolesTab({ roles, builtIn, onChanged }: { roles: AccessRole[]; builtIn: BuiltInRole[]; onChanged: () => Promise<void> }) {
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (roles[0]) return toDraft(roles[0]);
+    const manager = builtIn.find((b) => b.key === "MANAGER");
+    return manager ? builtInDraft(manager) : emptyDraft();
+  });
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
 
   const saved = draft.id ? roles.find((r) => r.id === draft.id) : undefined;
+  const savedBuiltIn = draft.builtIn ? builtIn.find((b) => b.key === draft.builtIn) : undefined;
+  // Org admin is shown for reference only: it always has every permission.
+  const readOnly = savedBuiltIn !== undefined && !savedBuiltIn.editable;
   const dirty = useMemo(() => {
+    if (savedBuiltIn) return !sameSet(savedBuiltIn.permissions, draft.permissions);
     if (!saved) return draft.name.trim() !== "" || draft.permissions.size > 0;
     return (
       saved.name !== draft.name.trim() ||
@@ -89,7 +116,7 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
       saved.permissions.length !== draft.permissions.size ||
       saved.permissions.some((p) => !draft.permissions.has(p))
     );
-  }, [saved, draft]);
+  }, [saved, savedBuiltIn, draft]);
 
   async function select(next: Draft) {
     if (dirty && !(await confirm({ title: "Discard unsaved changes?", description: "Your edits to this role haven't been saved.", confirmLabel: "Discard", destructive: true }))) return;
@@ -107,8 +134,41 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
       return { ...d, permissions };
     });
 
+  async function saveBuiltIn(role: OrgRole, permissions: Permission[] | null) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await apiFetch<{ permissions: Permission[] }>("/api/roles/defaults", { method: "PUT", body: JSON.stringify({ role, permissions }) });
+      await onChanged();
+      setDraft((d) => ({ ...d, permissions: new Set(r.permissions) }));
+      setMsg({
+        kind: "success",
+        text: `${permissions === null ? "Default access restored" : "Saved"}. Everyone with the ${draft.name} org role and no custom role gets it on their next page load.`,
+      });
+    } catch (err) {
+      setMsg({ kind: "error", text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetBuiltIn() {
+    if (!savedBuiltIn) return;
+    const ok = await confirm({
+      title: `Reset ${savedBuiltIn.name} to its default access?`,
+      description: "Your changes to this built-in role will be replaced by PeopleHub's default permissions for it.",
+      confirmLabel: "Reset",
+      destructive: true,
+    });
+    if (ok) await saveBuiltIn(savedBuiltIn.key, null);
+  }
+
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (savedBuiltIn) {
+      if (!readOnly) await saveBuiltIn(savedBuiltIn.key, [...draft.permissions]);
+      return;
+    }
     setBusy(true);
     setMsg(null);
     const body = JSON.stringify({ name: draft.name.trim(), description: draft.description.trim() || null, permissions: [...draft.permissions] });
@@ -155,7 +215,45 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
           <PlusIcon size={16} />
           New role
         </Button>
-        {roles.length === 0 && <p className="px-1 py-3 text-sm text-muted-foreground">No custom roles yet. Name one and start from a preset.</p>}
+        <p className="mt-3 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Built-in roles</p>
+        <ul className="flex flex-col gap-1">
+          {builtIn.map((b) => {
+            const active = draft.builtIn === b.key;
+            const Icon = BUILT_IN_ICON[b.key];
+            return (
+              <li key={b.key}>
+                <button
+                  onClick={() => select(builtInDraft(b))}
+                  aria-current={active ? "true" : undefined}
+                  className={cx(
+                    "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors",
+                    active ? "bg-card shadow-xs ring-1 ring-inset ring-border" : "hover:bg-muted",
+                  )}
+                >
+                  <span
+                    className={cx(
+                      "inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
+                      active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground ring-1 ring-inset ring-border",
+                    )}
+                  >
+                    <Icon size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
+                      {b.name}
+                      {!b.editable && <Lock size={12} className="shrink-0 text-muted-foreground" aria-label="Locked" />}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {b.permissions.length}/{TOTAL} permissions · {b.memberCount} {b.memberCount === 1 ? "member" : "members"}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-3 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom roles</p>
+        {roles.length === 0 && <p className="px-1 py-1 text-sm text-muted-foreground">No custom roles yet. Name one and start from a preset.</p>}
         <ul className="flex flex-col gap-1">
           {roles.map((r) => {
             const active = r.id === draft.id;
@@ -193,43 +291,66 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
       {/* Editor */}
       <form onSubmit={save} className="min-w-0">
         <Card>
-          <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
-            <Field label="Role name">
-              <Input required maxLength={60} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="e.g. HR Executive" />
-            </Field>
-            <Field label="Description (optional)">
-              <Input
-                maxLength={200}
-                value={draft.description}
-                onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
-                placeholder="Who this role is for"
-              />
-            </Field>
-          </div>
-
-          <div className="mt-5">
-            <p className="mb-2 text-[13px] font-medium text-foreground/80">Start from a preset</p>
-            <div className="flex flex-wrap gap-2">
-              {ROLE_PRESETS.map((p) => {
-                const matches = p.permissions.length === draft.permissions.size && p.permissions.every((k) => draft.permissions.has(k));
-                return (
-                  <UiButton
-                    key={p.id}
-                    type="button"
-                    size="sm"
-                    variant={matches ? "secondary" : "outline"}
-                    title={p.description}
-                    aria-pressed={matches}
-                    className={cx("rounded-full", matches && "ring-1 ring-primary/30")}
-                    onClick={() => setDraft((d) => ({ ...d, permissions: new Set(p.permissions) }))}
-                  >
-                    {matches && <CheckIcon size={13} />}
-                    {p.label}
-                  </UiButton>
-                );
-              })}
+          {savedBuiltIn ? (
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-foreground">{savedBuiltIn.name}</h2>
+                <Badge variant="secondary">Built-in</Badge>
+                {savedBuiltIn.editable && <Badge variant="outline">{savedBuiltIn.customized ? "Customized" : "Default access"}</Badge>}
+              </div>
+              <p className="mt-1 text-[13px] text-muted-foreground">{savedBuiltIn.description}</p>
+              {readOnly ? (
+                <p className="mt-3 flex items-center gap-2 text-[13px] text-foreground/80">
+                  <Lock size={14} className="shrink-0" />
+                  Org admins always have every permission so the organization can never lock itself out. This role can&rsquo;t be changed.
+                </p>
+              ) : (
+                <p className="mt-3 text-[13px] text-foreground/80">
+                  Applies to everyone with the {savedBuiltIn.name} org role who has no custom role. A custom role assigned to someone replaces this.
+                </p>
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
+              <Field label="Role name">
+                <Input required maxLength={60} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="e.g. HR Executive" />
+              </Field>
+              <Field label="Description (optional)">
+                <Input
+                  maxLength={200}
+                  value={draft.description}
+                  onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
+                  placeholder="Who this role is for"
+                />
+              </Field>
+            </div>
+          )}
+
+          {!readOnly && (
+            <div className="mt-5">
+              <p className="mb-2 text-[13px] font-medium text-foreground/80">Start from a preset</p>
+              <div className="flex flex-wrap gap-2">
+                {ROLE_PRESETS.map((p) => {
+                  const matches = p.permissions.length === draft.permissions.size && p.permissions.every((k) => draft.permissions.has(k));
+                  return (
+                    <UiButton
+                      key={p.id}
+                      type="button"
+                      size="sm"
+                      variant={matches ? "secondary" : "outline"}
+                      title={p.description}
+                      aria-pressed={matches}
+                      className={cx("rounded-full", matches && "ring-1 ring-primary/30")}
+                      onClick={() => setDraft((d) => ({ ...d, permissions: new Set(p.permissions) }))}
+                    >
+                      {matches && <CheckIcon size={13} />}
+                      {p.label}
+                    </UiButton>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </Card>
 
         <div className="mt-5 grid gap-5 xl:grid-cols-2">
@@ -238,12 +359,13 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
             const on = keys.filter((k) => draft.permissions.has(k)).length;
             return (
               <Card key={g.id}>
-                <label className="mb-3 flex cursor-pointer items-center justify-between gap-3">
+                <label className={cx("mb-3 flex items-center justify-between gap-3", !readOnly && "cursor-pointer")}>
                   <span className="text-base font-semibold text-foreground">{g.label}</span>
                   <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                     {on}/{keys.length}
                     <Checkbox
                       checked={on === keys.length ? true : on > 0 ? "indeterminate" : false}
+                      disabled={readOnly}
                       onCheckedChange={(v) => toggle(keys, v === true)}
                       aria-label={`All ${g.label} permissions`}
                     />
@@ -252,10 +374,11 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
                 <ul className="divide-y divide-border border-t border-border">
                   {g.permissions.map((p) => (
                     <li key={p.key}>
-                      <label className="flex cursor-pointer items-start gap-3 py-3">
+                      <label className={cx("flex items-start gap-3 py-3", !readOnly && "cursor-pointer")}>
                         <Checkbox
                           className="mt-0.5 shrink-0"
                           checked={draft.permissions.has(p.key)}
+                          disabled={readOnly}
                           onCheckedChange={(v) => toggle([p.key], v === true)}
                         />
                         <span>
@@ -291,9 +414,17 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
         )}
 
         <div className="sticky bottom-0 mt-5 flex flex-wrap items-center gap-3 border-t border-border bg-background/90 py-4 backdrop-blur">
-          <Button type="submit" disabled={busy || !dirty || !draft.name.trim()}>
-            {busy ? "Saving…" : draft.id ? "Save changes" : "Create role"}
-          </Button>
+          {!readOnly && (
+            <Button type="submit" disabled={busy || !dirty || !draft.name.trim()}>
+              {busy ? "Saving…" : draft.id || draft.builtIn ? "Save changes" : "Create role"}
+            </Button>
+          )}
+          {savedBuiltIn?.customized && (
+            <Button type="button" variant="ghost" disabled={busy} onClick={resetBuiltIn}>
+              <RotateCcw size={15} />
+              Reset to default
+            </Button>
+          )}
           {saved && (
             <Button type="button" variant="ghost" disabled={busy} onClick={remove} className="text-rose-600 dark:text-rose-400">
               Delete role
@@ -312,11 +443,13 @@ function RolesTab({ roles, onChanged }: { roles: AccessRole[]; onChanged: () => 
 
 function AssignTab({
   roles,
+  builtIn,
   members,
   onChanged,
   onCreateRole,
 }: {
   roles: AccessRole[];
+  builtIn: BuiltInRole[];
   members: Member[];
   onChanged: () => Promise<void>;
   onCreateRole: () => void;
@@ -363,7 +496,7 @@ function AssignTab({
           <SearchIcon size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 pl-10" aria-label="Search people" />
         </div>
-        <p className="text-[13px] text-muted-foreground">&ldquo;Default&rdquo; follows the person&rsquo;s organization role. Org admins always have full access.</p>
+        <p className="text-[13px] text-muted-foreground">&ldquo;Default&rdquo; gives the person their org role&rsquo;s built-in access, which you can change on the Roles tab. Org admins always have full access.</p>
       </div>
       {msg && (
         <div className="mb-4">
@@ -373,7 +506,7 @@ function AssignTab({
       <Table head={["Person", "Org role", "Access role", "Permissions"]} minWidth={720}>
         {filtered.map((m) => {
           const role = roles.find((r) => r.id === m.accessRoleId);
-          const count = m.orgRole === "ADMIN" ? TOTAL : role ? role.permissions.length : defaultPermissions(m.orgRole).length;
+          const count = m.orgRole === "ADMIN" ? TOTAL : role ? role.permissions.length : (builtIn.find((b) => b.key === m.orgRole)?.permissions.length ?? 0);
           return (
             <tr key={m.id}>
               <td className="px-5 py-3">

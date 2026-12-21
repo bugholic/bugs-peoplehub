@@ -2,15 +2,17 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, route, readJson } from "@/lib/authz";
 import { accessRoleSchema } from "@/lib/validators";
-import { assertUniqueRoleName, clerkRolesByUser, serializeAccessRole } from "@/lib/access-roles";
+import { assertUniqueRoleName, clerkRolesByUser, organizationRoleDefaults, serializeAccessRole, serializeBuiltInRoles } from "@/lib/access-roles";
+import type { Role } from "@/lib/session";
 
 /**
- * Roles plus the active members they can be assigned to. Role management is limited
+ * Custom roles, the built-in roles (Org admin, Manager, Member) with this organization's
+ * permissions for them, plus the active members they can be assigned to. Role management is limited
  * to Clerk org admins: it isn't a grantable permission, so nobody can escalate themselves.
  */
 export const GET = route(async () => {
   const session = await requireSession("ADMIN");
-  const [roles, employees, clerkRoles] = await Promise.all([
+  const [roles, employees, clerkRoles, defaults] = await Promise.all([
     db.accessRole.findMany({
       orderBy: { name: "asc" },
       include: { _count: { select: { employees: { where: { status: "ACTIVE" } } } } },
@@ -31,10 +33,15 @@ export const GET = route(async () => {
       orderBy: { firstName: "asc" },
     }),
     clerkRolesByUser(session.organizationId),
+    organizationRoleDefaults(session.organizationId),
   ]);
+
+  const orgRoleOf = (e: { clerkUserId: string | null }): Role => (e.clerkUserId && clerkRoles.get(e.clerkUserId)) || "EMPLOYEE";
+  const usingBuiltIn = (role: Role) => employees.filter((e) => orgRoleOf(e) === role && (role === "ADMIN" || !e.accessRoleId)).length;
 
   return NextResponse.json({
     items: roles.map(serializeAccessRole),
+    builtIn: serializeBuiltInRoles(defaults, usingBuiltIn),
     members: employees.map((e) => ({
       id: e.id,
       empCode: e.empCode,
@@ -45,7 +52,7 @@ export const GET = route(async () => {
       accessRoleId: e.accessRoleId,
       hasLogin: e.clerkUserId !== null,
       // Clerk org role; ADMIN always has full access whatever role is assigned.
-      orgRole: (e.clerkUserId && clerkRoles.get(e.clerkUserId)) || "EMPLOYEE",
+      orgRole: orgRoleOf(e),
     })),
   });
 });

@@ -1,0 +1,1149 @@
+# PeopleHub developer log
+
+One file to understand how PeopleHub got to where it is: **what** was built each day, **why** it was built that way, **which files** it touched, and **which commit** carried it. Read top to bottom for the story; search for a file path, permission key, migration name or commit hash to find when and why it changed.
+
+| Section | Written by | What it holds |
+|---|---|---|
+| [1. Project map](#1-project-map) | people | Stack, repos, environments, where the main pieces live |
+| [2. Decision register](#2-decision-register) | people | Every architectural or product decision, with the reason and the code it lives in |
+| [3. Daily journal](#3-daily-journal) | people | One entry per working day, newest first: what changed, decisions, key files, commits, follow-ups |
+| [4. Open items](#4-open-items) | people | What is known to be unfinished or pending outside the code |
+| [5. Commit ledger](#5-commit-ledger) | `scripts/devlog.mjs` | Every commit, newest first, by day: full message and every file added/modified/deleted |
+
+## How to keep this file current
+
+1. **Every working day you change something, add or extend the day's entry in [§3](#3-daily-journal)** (newest at the top). Use the template below. Name real files, routes, tables/columns, permission keys and migrations, and say what the code did before vs. after.
+2. **A decision that later code depends on goes in [§2](#2-decision-register)** as the next `D-NN` row, and the journal entry links to it. Never rewrite an old decision: add a new row that supersedes it and mark the old one `superseded by D-NN`.
+3. **The commit ledger ([§5](#5-commit-ledger)) is generated; don't edit it.** `.githooks/pre-commit` runs `scripts/devlog.mjs` and stages the result, so every commit carries the ledger up to its parent. A commit cannot contain its own hash, so your newest commit shows up in the ledger with your next commit (or run `npm run devlog` and commit). Commits that only touch this file are left out of the ledger.
+   - The hook is enabled by `npm install` (`"prepare": "node scripts/devlog.mjs --install-hooks"` sets `git config core.hooksPath .githooks`). On an existing clone run `npm run devlog -- --install-hooks` once.
+   - If this file has unstaged hand edits when you commit, the hook refreshes the ledger but doesn't stage the file, so it won't sweep half-written notes into an unrelated commit.
+   - `node scripts/devlog.mjs --check` exits 1 when the ledger is stale (for CI).
+4. **Write commit messages for this log**: a subject that says what changed (not "fixed design"), and a body with *Why:* and *How:*. The ledger quotes the body verbatim, so the history is only as good as the messages.
+5. Feature-level detail still lives where it did: [`TODO.md`](./TODO.md) (task list + progress log), [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md) (what the mobile app must mirror), [`MCP.md`](./MCP.md), [`HRMS-GAP-ANALYSIS.md`](./HRMS-GAP-ANALYSIS.md), [`../CHECKPOINT.md`](../CHECKPOINT.md) (the October build). This log links to them rather than copying them.
+
+Journal entry template:
+
+```md
+### YYYY-MM-DD: short headline
+
+**Changed**
+- What the code did before → what it does now (files, routes, tables, permissions).
+
+**Decisions:** D-NN (new), D-MM (applied).
+
+**Key files:** `src/...`, `prisma/migrations/...`
+
+**Commits:** `abc1234` subject · `def5678` subject
+
+**Verified:** tsc / eslint / which tests / not clicked through / not run against the DB, and why.
+
+**Follow-ups:** anything left pending (env vars, migrations to apply, dashboard settings).
+```
+
+---
+
+## 1. Project map
+
+| Area | Detail |
+|---|---|
+| Product | Multi-tenant HRMS: employee directory and profiles, attendance (geofenced office or remote sessions, shifts, regularization, remote-work approval), leave (types, balances, combined leave, approvals), holidays, notifications (in-app + email), roles and permissions, platform plans, MCP server for AI assistants. |
+| Web/API repo | This repo, `github.com/bugholic/bugs-peoplehub` (branch `main`), deployed on Vercel (`bugs-peoplehub.vercel.app`). |
+| Mobile repo | `github.com/bugholic/bugs-peoplehub-app` (Expo, sibling folder `../mobile`). It follows the web app; what it must mirror is in [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md). |
+| Framework | Next.js 16 App Router (`src/app`), React 19, Tailwind 4, shadcn-style components in `src/components`. `src/proxy.ts` is the middleware (Clerk only). Read `node_modules/next/dist/docs/` before using Next APIs: this version differs from older docs (see `AGENTS.md`). |
+| Data | PostgreSQL on **Supabase** (since 2026-12-16/17; Neon before, kept as a frozen copy). Prisma 7 (`prisma-client` generator → `src/generated/prisma`, `@prisma/adapter-pg`). Run the Prisma CLI from inside `peoplehub/` (local 7.10.x). |
+| Auth | Clerk (users, organizations, org roles, OAuth for MCP). `src/lib/authz.ts` turns the Clerk user + active org into the app `Session` (employee, role, permissions, plan). |
+| Tenancy | `src/lib/db.ts`: tenant-scoped Prisma extension adds `organizationId` to every query; `runAsOrganization` / `runAsSession` (AsyncLocalStorage) bind it outside a browser request (cron jobs, MCP). |
+| Permissions | `src/lib/permissions.ts` (catalog, presets, defaults), custom access roles (`AccessRole`), enforced in every route with `requireSession` / `requirePermission`. Org admins always hold everything. |
+| Plans | `src/lib/plans.ts` (modules + employee cap), `src/lib/subscription.ts`; `route()` in `authz.ts` gates each API path by module. Platform console at `/platform` (`PLATFORM_ADMIN_EMAILS`). |
+| Contract | `openapi/peoplehub.yaml` (keep in step with every route change; `postman spec lint openapi/peoplehub.yaml`), Postman collection in `postman/`. |
+| Jobs | `/api/cron/daily` (Vercel cron, `vercel.json`): escalation, approval reminders, attendance auto-close / missing attendance, idempotency pruning. `/api/cron/shift-reminders` every 5 min from GitHub Actions (`.github/workflows/shift-reminders.yml`). Both need `CRON_SECRET`. |
+| Tests | Vitest (`npm test`). Unit tests run anywhere; DB tests (`describe.skipIf(!process.env.DATABASE_URL)`) create throwaway orgs. **The local `.env` points at the production database**: run DB tests against a separate database. |
+
+---
+
+## 2. Decision register
+
+| # | Date | Decision | Why | Where |
+|---|---|---|---|---|
+| D-01 | 2026-10-18 | Next.js App Router with plain dynamic rendering; `cacheComponents` / PPR removed. | Every page is behind auth and reads the session, so there was no static shell to prerender and the build failed. | `next.config.ts`, `CHECKPOINT.md` |
+| D-02 | 2026-10-18 | Contract-first API: `openapi/peoplehub.yaml` describes every route, the Postman collection is generated from it, spec lint must stay clean. | One reviewable contract for web, mobile and tests. | `openapi/`, `postman/` |
+| D-03 | 2026-10-18 | `@db.Date` columns are serialized with `toIsoDate()` (`YYYY-MM-DD`), never as a full ISO datetime. | `parseIsoDate` in the UI is strict; a datetime string crashed the dashboard holidays widget. | `src/lib/dates.ts`, every route returning a date |
+| D-04 | 2026-10-19 | Attendance is a day log with several **sessions**; each session is `OFFICE` (inside a location geofence) or `REMOTE`; ending a remote session raises a `RemoteWorkRequest` for HR. | Lets people check in/out several times a day and work remotely, with HR review instead of a hard block. | `src/lib/attendance.ts`, migrations `20261019044304_office_geofence_remote_work`, `20261019060000_attendance_sessions` |
+| D-05 | 2026-11-24 | Clerk replaces the hand-rolled JWT (`jose` + `bcryptjs`) auth; users start fresh in Clerk. | Managed auth, social login, organizations, and later OAuth for MCP. | `src/lib/authz.ts`, `src/app/sign-in`, commit `4392efb` |
+| D-06 | 2026-11-24 | Multi-tenancy through Clerk Organizations: `organizationId` on every tenant table, enforced by a tenant-scoped Prisma client that **fails closed** with no active org; `dbUnscoped` only for seed/maintenance/platform. | Full isolation between companies without trusting each route to filter. | `src/lib/db.ts`, migration `20261124010000_multi_tenant_clerk`, `tenant-scope.test.ts` |
+| D-07 | 2026-11-24 | Authorization is per resource (`requireSession` / `requirePermission` in every handler), not path matching in middleware; `proxy.ts` only runs `clerkMiddleware()`. | Clerk deprecated `createRouteMatcher`; path rules can drift from Next routing. | `src/proxy.ts`, commit `b6e8a8c` |
+| D-08 | 2026-11-24 | Employee codes = two-letter org prefix + atomic serial (`AC001`); the prefix is fixed at creation. | Predictable per-org codes that don't change when the org is renamed. | `src/lib/emp-code.ts`, `Organization.empPrefix/empSerial` |
+| D-09 | 2026-11-24 | Files (photos, banner) live in object storage behind app routes that check permissions, sniff magic bytes (JPEG/PNG/WebP only) and cap size. | Private bucket, tenant-scoped keys, never trust `Content-Type`. | `src/lib/storage.ts`, `/api/employees/[id]/photo`, `/api/organization/banner` |
+| D-10 | 2026-11-26 | Permission model: a catalog of keys enforced by routes; custom access roles layer on top of always-on employee self-service; Clerk org admins always hold every permission. | HRMS-style roles (HR, team lead) without hard-coded role checks, and no way for an org to lock itself out. | `src/lib/permissions.ts`, `src/lib/access-roles.ts`, `/roles` |
+| D-11 | 2026-11-26 | Leave balances are provisioned lazily (`ensureBalances`), prorated in the joining year, carry-forward is **computed** from the previous year, and manual changes go through an adjustment ledger. | No cron needed for new people/types/years; late approvals stay correct; every balance change is explained. | `src/lib/leave.ts`, `LeaveBalanceAdjustment` |
+| D-12 | 2026-11-26 | Notifications are best-effort (`notify()` never throws) and background jobs bind a tenant with `runAsOrganization`. | A failed notification must never fail the user's write; jobs run without a signed-in request. | `src/lib/notifications.ts`, `src/lib/notification-events.ts`, `src/lib/jobs/` |
+| D-13 | 2026-11-26 | Shift, time zone and week-off resolve location override → organization; changes are not retroactive. | Offices in different zones/work weeks; past day counts and metrics stay stable. | `src/lib/shifts.ts`, `src/lib/timezone.ts`, `src/lib/week-off.ts` |
+| D-14 | 2026-11-26 | Absence is derived on read, not stored; a daily job only notifies about missing attendance. | No rows to repair when leave, holidays or week-offs change later. | `deriveDayStatus`, `src/lib/jobs/attendance.ts` |
+| D-15 | 2026-11-26 | Extended profile in a separate 1:1 `EmployeeProfile` table with section-level view/edit rules; sensitive IDs/bank need `employees.view_sensitive` / `employees.edit_sensitive`. | Keeps `Employee` lean and lets each section have its own audience. | `src/lib/profile-fields.ts`, `/api/employees/[id]/profile` |
+| D-16 | 2026-12-13 | **L1 visibility**: without an org-wide permission a person sees only themselves, their reporting manager and their direct reports. Supersedes the open directory. | Privacy expectation for an MVP customer. | `src/lib/visibility.ts` |
+| D-17 | 2026-12-13 | Approver = direct manager (if they can approve) else the HR queue; escalation and deactivation go straight to HR. Supersedes the 2026-11-26 walk up the reporting chain. | A skip-level manager must never see a request (consistent with D-16). | `src/lib/approvals.ts` |
+| D-18 | 2026-12-13 | Email behind a provider abstraction (SMTP / Resend, no SDK), sent with `after()` so it never delays a response; each org can configure its own sender, secrets AES-256-GCM encrypted with `SECRETS_KEY` and never returned. | No domain yet (Gmail SMTP works now); orgs want mail from their own address. | `src/lib/email/`, `src/lib/secrets.ts`, `EmailSettings` |
+| D-19 | 2026-12-13 | Google Calendar on the home screen is opt-in per person (and org-wide switchable from 2026-12-15); the token comes from Clerk only after opt-in. | Calendar scope is sensitive; ask only when someone wants it. | `src/lib/calendar.ts`, `Organization.calendarEnabled` |
+| D-20 | 2026-12-13 | The MCP server calls the app's **own route handlers in-process** (`callRoute` under `runAsSession`) instead of reimplementing logic. | Identical validation, permissions, tenant scoping and side effects whichever client acts. | `src/lib/mcp/`, `docs/MCP.md` |
+| D-21 | 2026-12-14 | Connecting an AI assistant is itself a permission, `org.mcp`, enforced in `resolveMcpSession`; admins always hold it, no preset includes it. | Admins decide who may act through an assistant. | `src/lib/mcp/session.ts`, `permissions.ts` |
+| D-22 | 2026-12-15 | Platform plans: a plan grants modules + an active-employee cap; `route()` gates every API path by module; platform admins are an email allowlist (`PLATFORM_ADMIN_EMAILS`, fails closed). | Sell tiers; the vendor team manages orgs without being org members. | `src/lib/plans.ts`, `src/lib/subscription.ts`, `src/lib/platform-auth.ts`, `/platform` |
+| D-23 | 2026-12-15 | Join by company email domain is implemented in the app (`Organization.emailDomain`; membership created on sign-in with a verified address), not with Clerk Verified Domains; free mail providers can't be claimed. | Clerk's feature only sends invites/suggestions and needs instance setup. | `src/lib/domain-join.ts` |
+| D-24 | 2026-12-15 | Banner uploads capped at 4 MB and resized/re-encoded in the browser. | Vercel rejects function bodies over 4.5 MB before the route runs. | `src/lib/upload-limits.ts`, commit `ebc543c` |
+| D-25 | 2026-12-16 | Shift reminders run every 5 minutes from GitHub Actions calling `/api/cron/shift-reminders`; they are once-per-boundary via the notification `link`. | Vercel Hobby only allows daily crons. | `.github/workflows/shift-reminders.yml`, `src/lib/jobs/shift-reminders.ts` |
+| D-26 | 2026-12-16 | Move the database and storage from Neon to **Supabase**; Neon stays as a frozen copy. RLS is enabled with **no policies** on every public table; **every migration that creates a table must enable RLS**. | Supabase exposes `public` through PostgREST with the anon key; the app only uses Prisma (owner role bypasses RLS). | `scripts/migrate-db-from-neon.ts`, migration `20261216010000_enable_rls` |
+| D-27 | 2026-12-17 | Offline punches carry a client id (unique per session side, replay-safe) and an optional `occurredAt` clamped to ≤5 min in the future and ≤48 h old, ordered against the day's sessions. | Mobile can queue punches offline without duplicates or time travel. | `src/lib/attendance.ts`, migration `20261217000000_punch_client_ids` |
+| D-28 | 2026-12-20 | A day's work mode is the latest session's `OFFICE`/`REMOTE`; `HYBRID` is no longer stored or shown; check-out reports where it was recorded. | "Office + remote" confused people; a mismatch is now warned about instead. | `combineWorkMode`, `effectiveDayMode` in `src/lib/attendance.ts` |
+| D-29 | 2026-12-21 | `Idempotency-Key` header on every non-GET via `route()`; stored 2xx responses are replayed. | The offline-first mobile outbox retries writes. | `src/lib/idempotency.ts`, `IdempotentRequest` |
+| D-30 | 2026-12-21 | Company year cycle: a leave/holiday `year` is the **cycle year** (the year the cycle starts in), so balance and adjustment keys don't change; changing the start month re-keys balances in one transaction and logs `CYCLE_CHANGE`. | Orgs run April–March (or other) leave years. | `src/lib/year-cycle.ts`, `rebalanceForCycleChange` |
+| D-31 | 2026-12-21 | MCP employee self-service punches send **no location and no timestamp**: they are always `REMOTE` sessions reviewed by HR, at server time. | A model could invent coordinates and defeat the geofence, or backdate a punch. | `src/lib/mcp/tools.ts` (`check_in`, `check_out`) |
+| D-32 | 2026-12-21 | Changing an employee's `status` through `PATCH /api/employees/[id]` needs `employees.deactivate` (like `DELETE`), and reactivation checks the plan's employee cap. | `employees.edit` alone could offboard people, and reactivation bypassed the seat limit. | `src/app/api/employees/[id]/route.ts` |
+| D-33 | 2026-12-21 | This file is the single developer log; its commit ledger is generated by a pre-commit hook. | One place for the why behind the code, with history that can't drift from git. | `docs/DEVLOG.md`, `scripts/devlog.mjs`, `.githooks/pre-commit` |
+| D-34 | 2026-12-21 | The built-in MANAGER / EMPLOYEE roles' permissions are editable per organization (`Organization.roleDefaults` JSON; a missing key = the factory default in `permissions.ts`); ADMIN stays fixed at every permission. Precedence: ADMIN → custom access role → org's built-in default → factory default. | Admins expected to edit the three roles they see, and assigning a custom role to every manager was the only way to change their access (and new managers missed it). ADMIN stays fixed so an org can't lock itself out (D-10). | `src/lib/permissions.ts` (`effectivePermissions`, `parseRoleDefaults`), `src/lib/access-roles.ts`, `PUT /api/roles/defaults` |
+
+---
+
+## 3. Daily journal
+
+### 2026-12-21: offline idempotency, year cycle, MCP leave + employee self-service, status-change permission, this log
+
+**Changed**
+- **Idempotent writes (X8 server side):** `route()` in `src/lib/authz.ts` now honours an optional `Idempotency-Key` on any non-GET: the first 2xx is stored in `IdempotentRequest` and replayed; a concurrent duplicate gets 409 `IDEMPOTENCY_IN_PROGRESS`, the same key with a different body 422 `IDEMPOTENCY_KEY_REUSED`; failures release the key; the daily job prunes rows after 7 days. The mobile app's outbox depends on it. (D-29)
+- **Dashboard:** `profile-card.tsx` tweaks; new `mobile-home.tsx` for the small-screen home; the sidebar user menu shows the person's designation (`Session.designation`, loaded in `authz.ts`) before the access-role name.
+- **MCP leave tools:** `get_leave_balances` and `adjust_leave_balance` (through `POST /api/leave/adjustments`, `leave.adjust_balances`, never your own balance, not idempotent).
+- **Year cycle (X9):** `Organization.yearStartMonth` (default 1) and `AdjustmentKind.CYCLE_CHANGE`; `src/lib/year-cycle.ts`; proration, carry-forward, the cross-year rule (`CROSS_YEAR`) and holidays follow the org cycle; `PATCH /api/organization { yearStartMonth }` runs `rebalanceForCycleChange`; Settings → Year cycle card; cycle labels on leave, profile and dashboard; MCP `get_company_setup.yearCycle`. (D-30)
+- **Add a member:** the invite form and "add existing user" merged into one card (`organization/add-member.tsx`): people on the claimed company domain are added directly, anyone else gets an email invitation.
+- **MCP employee self-service (X10):** `get_my_attendance`, `check_in`, `check_out`, `preview_leave`, `apply_leave` (single type or combined `parts`), `list_my_leave_requests`, `withdraw_leave`; `get_leave_balances.employee` optional (= you). All call the existing handlers (`/api/attendance`, `/check-in`, `/check-out`, `/api/leave/requests`, `/preview`, `/[id]/cancel`). Server instructions and the Settings AI-assistant card updated. Employees still need `org.mcp` to connect (D-21). (D-31)
+- **Security fix (X11):** `PATCH /api/employees/[id]` let `employees.edit` change `status`, bypassing `employees.deactivate`, and reactivation skipped `assertWithinEmployeeLimit`. Both now enforced; the web UI never sends `status` in PATCH, so no UI change. (D-32)
+- **This log:** `docs/DEVLOG.md`, `scripts/devlog.mjs`, `.githooks/pre-commit`, `npm run devlog`, `prepare` hook install. (D-33)
+- **Editable built-in roles (X12):** before, `/roles` listed only `AccessRole` rows, and what Manager / Member grant was hardcoded in `defaultPermissions()`. Now `Organization.roleDefaults` (JSONB, migration `20261223000000_role_defaults`) holds the org's own lists; `effectivePermissions(role, accessRolePermissions, overrides)` uses them for members with no custom role. Read in `sessionForMember` (only for non-admins without a custom role), `employeesWithPermission`, and approval routing (`roleLookup()` now memoises `{ roles, defaults }`, `canApproveFor(..., defaults)`). `GET /api/roles` adds `builtIn` (Org admin locked, Manager, Member, with `customized` and `memberCount` = people actually on that default); new `PUT /api/roles/defaults { role, permissions | null }` (org admins; null = reset; a single `jsonb ||` / `-` update so concurrent edits of the two roles don't clobber each other). Roles tab: "Built-in roles" section above custom roles, Org admin read-only, "Reset to default" when customized; Assign tab counts use the org's defaults. MCP: `update_built_in_role`, `get_company_setup.builtInRoles`. OpenAPI updated. (D-34)
+
+**Key files:** `src/lib/idempotency.ts`, `prisma/migrations/20261221000000_idempotent_requests`, `src/lib/year-cycle.ts`, `prisma/migrations/20261222000000_year_cycle`, `src/lib/leave.ts`, `src/lib/timezone.ts`, `src/lib/mcp/tools.ts`, `src/lib/mcp/server.ts`, `src/app/api/employees/[id]/route.ts`, `src/app/(app)/organization/add-member.tsx`, `src/app/(app)/settings/year-cycle-setting.tsx`.
+
+**Commits:** `9db45d7` fixed design (idempotency + dashboard) · `133310c` fixed ui, added leaves MCP · `f95a2b8` added Feature: month cycle customizable · `5f99973` merged invite and add existing user into add a member card · `21862a6` added mcp for employees (X10 + X11) · the commit adding this log.
+
+**Verified:** `tsc` and `eslint` clean; `postman spec lint` clean; MCP tests without a DB 8/8 (including the `tools/list` JSON Schemas). The new DB tests in `mcp.test.ts` (self-service flow, status-change permission) were **not run**: the local `.env` is the production database. Idempotency and year-cycle migrations were applied to Supabase on this day (the TODO entries written earlier still say "not yet applied").
+
+**Follow-ups:** apply `20261223000000_role_defaults` before deploying X12 (every non-admin session reads `Organization.roleDefaults`, so the code fails without the column); decide whether `org.mcp` should be in the employee/manager defaults (now a one-click change on `/roles` → Member) so employees can use the self-service tools without a custom role; set the April cycle for orgs that need it in Settings → Year cycle.
+
+### 2026-12-20: one work mode per day, check-out location feedback
+
+**Changed**
+- `combineWorkMode` stores the latest session's `OFFICE`/`REMOTE` instead of `HYBRID`; `effectiveDayMode` derives it on read for legacy rows. The `HYBRID` badge style was removed from `ui.tsx`. (D-28)
+- `POST /api/attendance/check-out` also returns `checkOutMode` and `checkOutOffice` (via `matchOfficeAt`); `punchMessage` (`src/lib/punch.ts`) names where the check-out was recorded and warns when it disagrees with the session (e.g. a remote session checked out inside an office geofence).
+
+**Key files:** `src/lib/attendance.ts`, `src/lib/punch.ts`, `src/app/api/attendance/check-out/route.ts`, `src/lib/__tests__/punch.test.ts`.
+
+**Commits:** `a127a36` fixed logout messages (X7; "logout" here means the check-out punch messages).
+
+**Verified:** +5 tests (`punch.test.ts`, `attendance.test.ts`), `tsc`/`eslint` on changed files. Web only; mobile untouched.
+
+### 2026-12-17: Supabase cut-over, invitations, offline punch ids
+
+**Changed**
+- **Database and storage moved from Neon to Supabase** (D-26): `neon.ts` deleted; one-off scripts `scripts/migrate-db-from-neon.ts` (copy every row after `prisma migrate deploy`) and `scripts/copy-storage-from-neon.ts`; `src/lib/storage.ts` and `prisma.config.ts` repointed; Supabase helpers in `src/utils/supabase/`. Migration `20261216010000_enable_rls` turns on RLS with no policies for every public table.
+- Migration `20261216000000_session_location_flags`: `AttendanceSession.locationFlags TEXT[]` (spoofing heuristics from `spoofFlags`, shown to reviewers).
+- **Email invitations:** `GET/POST /api/organization/invitations` (Clerk organization invitations; the link signs the person up with the org already active; the Employee is created/linked on first visit).
+- **Offline punches** (branch `feat/offline-punch-idempotency`, merged): `checkInClientId` / `checkOutClientId` (unique) on `AttendanceSession`, optional `occurredAt` clamped and ordered. (D-27)
+
+**Key files:** `scripts/migrate-db-from-neon.ts`, `src/lib/storage.ts`, `src/lib/geo.ts`, `src/app/api/organization/invitations/route.ts`, `prisma/migrations/20261217000000_punch_client_ids`, `src/lib/validators.ts` (`punchBodySchema`).
+
+**Commits:** `cdaff80` added new database, added user invite · `a034e4d` added user invite and database migrated · `51267c2` accept client punch id and timestamp on check-in/out · `8bd01ca` merge of the offline punch branch.
+
+**Follow-ups:** Neon is frozen; nothing should write to it. Any new table needs `ENABLE ROW LEVEL SECURITY` in its migration.
+
+### 2026-12-16: team presence, shift reminders on GitHub Actions
+
+**Changed**
+- `src/lib/presence.ts`: each person's current state (`IN` / `OUT` / `NOT_IN`) in their own time zone; `GET /api/attendance/reports` gives a manager their direct reports' status (one-directional, within L1 visibility); department attendance route updated; Employees tab lists all visible employees.
+- The 5-minute shift-reminders cron moved from `vercel.json` to `.github/workflows/shift-reminders.yml` (needs repo secrets `APP_URL`, `CRON_SECRET`). (D-25)
+- `.mcp.json` added for local tooling.
+
+**Commits:** `31844f1` added L1 to L2 emp visibility, all employees in emp tab · `abc90f2` move shift-reminders cron to GitHub Actions.
+
+### 2026-12-15: platform plans, domain join, organization management, shift reminders, calendar switch
+
+**Changed**
+- **Calendar:** a Clerk 4xx from `getUserOauthAccessToken` now maps to `needs_permission` (the card offers Grant access instead of an endless Retry); org-wide `Organization.calendarEnabled` (migration `20261215000000_org_calendar_enabled`) with a Settings card and MCP `update_organization_settings.calendarEnabled`. (D-19)
+- **Uploads:** banner limit 4 MB, shared `src/lib/upload-limits.ts`, client resize to ≤2400 px WebP/JPEG, readable 413/401/403/5xx messages. (D-24)
+- **Platform plans** (migration `20261215120000_platform_subscriptions`): `src/lib/plans.ts`, `src/lib/subscription.ts`, `src/lib/platform-auth.ts`, `/platform` console and `/api/platform/*`, `PlanModuleGate` + per-section `layout.tsx` files that hide modules the plan lacks, `/membership-inactive`. `assertWithinEmployeeLimit` on employee create and member add (and on invitations from 2026-12-17). (D-22)
+- **Join by email domain** (migration `20261215130000_org_email_domain`): `src/lib/domain-join.ts`, `/api/organization/domain`, `/api/organization/members/candidates`, `/select-org` activation; new brand assets in `public/brand/` and app icons. (D-23)
+- **Organization management** page (`/organization-management`, `/api/organization/profile`: rename in Clerk first, then locally; prefix unchanged).
+- **Shift reminders** job (`src/lib/jobs/shift-reminders.ts`, `/api/cron/shift-reminders`): 30 minutes before shift start and end, in-app + email.
+- Naming and visibility touch-ups (`visibility.ts`, `permissions.ts`, org chart), design fixes on attendance/dashboard cards, data refresh on page change.
+
+**Commits:** `ebc543c` · `f66672f` · `258229e` · `88aa243` fixed many changes (plans/subscriptions) · `045adb8` fixed design and data refresh (domain join, brand) · `fe073ca` fixed name · `2fcb4a1` fixed organizations · `584cef6` fixed design card (shift reminders) · `2e4722e` fixed design.
+
+### 2026-12-14: per-org email sender, MCP guide and `org.mcp`
+
+**Changed**
+- **Per-organization email sender (X5):** Settings → Email notifications (`email-setting.tsx`, permission `org.email`): Gmail (App Password), Resend, or any SMTP; `EmailSettings` table (migration `20261213010000_email_settings`), secret encrypted with `SECRETS_KEY` (`src/lib/secrets.ts`); `GET/PUT/DELETE /api/organization/email`, `POST /api/organization/email/test`; `notify()` uses the org sender, else the env default; delivery errors surface on Settings. (D-18)
+- **MCP guide (X6):** the AI assistant card became a per-client connection guide placed after Email; new permission `org.mcp` enforced in `resolveMcpSession`. (D-21)
+- `/api/mcp` logs why a token was rejected (reason and Clerk code, never the token).
+
+**Commits:** `e2e6ea8` added email sender tasks · `37ef325` add MCP connection guide, gated by `org.mcp` · `a5df157` log why `/api/mcp` rejects a token.
+
+**Follow-ups:** set `SECRETS_KEY` in `.env` and Vercel before saving a sender.
+
+### 2026-12-13: L1 visibility, calendar, email channel, MCP server
+
+**Changed**
+- **L1 visibility (X3):** `src/lib/visibility.ts` applied to the org chart, directory, profile, photo and lookups; approver routing simplified to direct manager or HR (D-16, D-17); `/api/me` adds reporting manager, direct reports, location, join date; dashboard `ProfileCard`.
+- **Calendar:** `Employee.calendarOptIn` (migration `20261213000000_calendar_opt_in`), `src/lib/calendar.ts`, `GET /api/calendar`, `PUT /api/calendar/preference`, dashboard `CalendarCard`.
+- **Email (T9):** `src/lib/email/index.ts` (`EMAIL_PROVIDER=smtp|resend`), `templates.ts`, `npm run email:test`; `notify()` emails active, signed-up recipients via `after()`.
+- **MCP server (X4):** `POST /api/mcp` (`mcp-handler`, Clerk OAuth, RFC 9728/8414 metadata under `/.well-known`), 24 setup tools and the `set_up_company` prompt; `runAsSession` and `sessionForMember` extracted in `authz.ts`. `POST /api/employees` duplicate email: 500 → 409 `EMAIL_TAKEN`. (D-20)
+
+**Commits:** `a73d159` fixed mobile UI and other features.
+
+**Verified:** full suite with DB 246/246 at the time (`TODO.md` progress log).
+
+**Follow-ups:** enable Dynamic client registration in Clerk for MCP clients; custom Google OAuth credentials + Calendar API for the calendar scope.
+
+### 2026-12-02: inline employee editing, APK link
+
+**Changed:** `/employees/[id]` edits department, designation, location and reporting manager inline, and email in the Contact card. `PATCH /api/employees/[id]` rejects a reporting cycle (400 `REPORTING_CYCLE`) and a duplicate email (409 `EMAIL_TAKEN`). APK links read `NEXT_PUBLIC_ANDROID_APK_URL` (`src/lib/mobile-app.ts`) and are hidden while unset.
+
+**Commits:** `778afce` added edit detail and logo (X2).
+
+### 2026-11-26: HRMS gap closing (T1–T18, T20–T21, X1)
+
+**Changed** (task-by-task detail in [`TODO.md`](./TODO.md), mobile impact in [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md) M0–M14):
+- Gap analysis and plan written (`HRMS-GAP-ANALYSIS.md`, `TODO.md`).
+- **Access roles** (migration `20261126000000_access_roles`), `/roles`, `PUT /api/employees/[id]/access-role`. (D-10)
+- **Leave:** unpaid types skip balance checks; lazy prorated balances; computed carry-forward with cap (`LeaveType.maxCarryForward`); adjustment ledger and quota-change propagation; combined leave (`LeaveRequest.groupId`); preview with suggested split; return early / revoke (`/shorten`). (D-11)
+- **Notifications:** `Notification` model, bell, events on every request/decision, daily approval digest. (D-12)
+- **Approvals:** `resolveApprover`, re-routing on manager change/deactivation, escalation (later simplified by D-17).
+- **Attendance:** shifts with late/early/OT/credit and `HALF_DAY`; time zone per org/location; week-off patterns incl. alternate Saturdays; auto-close and missing-attendance job; audited admin edit + CSV import (`AttendanceEdit`). (D-13, D-14)
+- **Profile:** `EmployeeProfile` with per-section permissions. (D-15)
+- Organization banner upload; phone input normalization.
+- Migrations `20261126*` and `20261127000000`–`20261127090000`.
+
+**Commits:** `1d8b200` added other HRMS stuff · `8526848` HRMS gap work (T1–T18, T20–T21).
+
+**Verified:** ~200 Vitest tests at the time; DB tests then ran against Neon.
+
+### 2026-11-24/25: Clerk, multi-tenancy, employee codes, photos
+
+**Changed**
+- Next.js 16.4.2 → 16.4.6 (security advisory). Custom JWT auth replaced by Clerk; `/login` and `/api/auth/*` removed; `/sign-in`, `/sign-up`, `/no-access` added. (D-05)
+- Multi-tenancy via Clerk Organizations, tenant-scoped Prisma client, `/select-org`, `/organization`, departments/designations APIs. (D-06)
+- `POST /api/organization/members` adds an existing Clerk user to the org (no invite email on that instance).
+- Auto employee codes (`Organization` table, `nextEmpCode()`). (D-08)
+- Neon project config and employee photos on object storage. (D-09)
+- `createRouteMatcher` dropped; resource-based auth. (D-07)
+- Clock/date fixes; build fix; AI-tool skill folders (`.claude/skills`, `.windsurf/skills`) removed from the repo.
+
+**Commits:** `48fd3a1` · `4392efb` · `a075178` · `a2e25b5` · `92fbd07` · `68da59a` · `30c6c5a` · `b6e8a8c` · `7b47c72` · `fa3ac1c` · `8491c3c` (2026-11-25).
+
+### 2026-10-17 to 2026-10-19: first build
+
+**Changed**
+- Create Next App scaffold, then the whole V1 (see [`CHECKPOINT.md`](../CHECKPOINT.md)): Prisma schema + seed, route handlers for employees, org chart, lookups, leave (types, balances, requests, approve/reject/cancel), holidays, attendance (check-in/out, month calendar, team report with CSV, regularizations), custom JWT auth (later replaced, D-05), UI for dashboard / employees / org chart / leave / attendance, OpenAPI contract and generated Postman collection, Vitest unit tests. (D-01–D-03)
+- Check-in reworked into geofenced office vs remote sessions with remote-work requests (migrations `20261019044304_office_geofence_remote_work`, `20261019060000_attendance_sessions`). (D-04)
+
+**Commits:** `9ad02f6` initial commit · `18317b9` added project · `02602b2` completed the website · `ee5fe80` updated check-in feature.
+
+---
+
+## 4. Open items
+
+- **Roadmap:** T19 leave policy rules; T22 audit log; T23–T28 offboarding, onboarding, documents, bulk import/export, reports, payroll export; F1 browser click-through; F2 mobile catch-up; F4 Expo push. See [`TODO.md`](./TODO.md).
+- **MCP:** Dynamic client registration in Clerk; whether `org.mcp` should be on by default for employees (needed for the self-service tools without a custom role).
+- **Environment:** `CRON_SECRET` (Vercel + GitHub secrets), `SECRETS_KEY`, `PLATFORM_ADMIN_EMAILS`, `NEXT_PUBLIC_ANDROID_APK_URL`, Google OAuth credentials in Clerk for Calendar.
+- **Testing:** DB tests need a non-production `DATABASE_URL`; nothing from 2026-12-21 has been run against a database.
+
+---
+
+## 5. Commit ledger
+
+Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run devlog`). Newest first; each entry is the subject, author and time (IST), the message body, and every file the commit added, modified, deleted or renamed (folders are summarized for commits touching more than 40 files).
+
+<!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
+
+_44 commits, last `2619dc3` on 2026-12-21._
+
+### 2026-12-21
+
+- **`2619dc3`** Add docs/DEVLOG.md: developer log with decisions, daily journal and commit ledger _(bugholic, 15:39)_
+  > Why: decisions and the reasons behind them were spread across TODO.md,
+  > CHECKPOINT.md, MCP.md and terse commit messages ("fixed design"), so a new
+  > developer couldn't see why the code is shaped the way it is.
+  >
+  > How:
+  > - docs/DEVLOG.md: project map, decision register (D-01..D-33, date, why,
+  >   where in code), daily journal from 2026-10-17 to today (what changed,
+  >   key files, commits, verification, follow-ups), open items, and a
+  >   generated commit ledger (every commit's message and file changes).
+  > - scripts/devlog.mjs regenerates the ledger between its markers from
+  >   git log (--check for CI, --install-hooks for setup); commits that only
+  >   touch DEVLOG.md are skipped.
+  > - .githooks/pre-commit refreshes and stages the ledger on every commit
+  >   (not staged when DEVLOG.md has unstaged hand edits); npm "prepare"
+  >   sets core.hooksPath, "npm run devlog" runs it by hand.
+  > - AGENTS.md and TODO.md tell contributors to add the day's journal entry.
+  <details><summary>6 files</summary>
+
+  - added: `.githooks/pre-commit`
+  - modified: `AGENTS.md`
+  - added: `docs/DEVLOG.md`
+  - modified: `docs/TODO.md`
+  - modified: `package.json`
+  - added: `scripts/devlog.mjs`
+
+  </details>
+
+- **`21862a6`** added mcp for employees _(bugholic, 15:32)_
+  <details><summary>9 files</summary>
+
+  - modified: `docs/MCP.md`
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `src/app/(app)/settings/ai-assistant.tsx`
+  - modified: `src/app/api/employees/[id]/route.ts`
+  - modified: `src/lib/__tests__/mcp.test.ts`
+  - modified: `src/lib/mcp/server.ts`
+  - modified: `src/lib/mcp/tools.ts`
+
+  </details>
+
+- **`5f99973`** merged invite and add existing user into add a member card _(bugholic, 15:22)_
+  <details><summary>1 file</summary>
+
+  - modified: `src/app/(app)/organization/add-member.tsx`
+
+  </details>
+
+- **`f95a2b8`** added Feature: _(bugholic, 15:09)_
+  > To use month cycle customizable
+  <details><summary>25 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261222000000_year_cycle/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/employees/[id]/leave-balances.tsx`
+  - modified: `src/app/(app)/layout.tsx`
+  - modified: `src/app/(app)/leave/page.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - added: `src/app/(app)/settings/year-cycle-setting.tsx`
+  - modified: `src/app/api/holidays/route.ts`
+  - modified: `src/app/api/leave/balances/route.ts`
+  - modified: `src/app/api/leave/requests/route.ts`
+  - modified: `src/app/api/me/route.ts`
+  - modified: `src/app/api/organization/route.ts`
+  - added: `src/components/year-cycle-scope.tsx`
+  - added: `src/lib/__tests__/year-cycle-leave.test.ts`
+  - added: `src/lib/__tests__/year-cycle.test.ts`
+  - modified: `src/lib/leave.ts`
+  - modified: `src/lib/mcp/tools.ts`
+  - modified: `src/lib/notification-events.ts`
+  - modified: `src/lib/timezone.ts`
+  - modified: `src/lib/validators.ts`
+  - added: `src/lib/year-cycle.ts`
+
+  </details>
+
+- **`133310c`** fixed ui , added leaves MCP _(bugholic, 13:17)_
+  <details><summary>8 files</summary>
+
+  - modified: `docs/MCP.md`
+  - added: `src/app/(app)/dashboard/mobile-home.tsx`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/__tests__/mcp.test.ts`
+  - modified: `src/lib/authz.ts`
+  - modified: `src/lib/mcp/tools.ts`
+  - modified: `src/lib/session.ts`
+
+  </details>
+
+- **`9db45d7`** fixed design _(bugholic, 12:06)_
+  <details><summary>11 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261221000000_idempotent_requests/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/dashboard/profile-card.tsx`
+  - added: `src/lib/__tests__/idempotency.test.ts`
+  - modified: `src/lib/authz.ts`
+  - added: `src/lib/idempotency.ts`
+  - modified: `src/lib/jobs/daily.ts`
+
+  </details>
+
+### 2026-12-20
+
+- **`a127a36`** fixed logout messages _(bugholic, 10:48)_
+  <details><summary>9 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `src/app/api/attendance/check-out/route.ts`
+  - modified: `src/components/ui.tsx`
+  - modified: `src/lib/__tests__/attendance.test.ts`
+  - added: `src/lib/__tests__/punch.test.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/punch.ts`
+
+  </details>
+
+### 2026-12-17
+
+- **`8bd01ca`** Merge feat/offline-punch-idempotency: client punch id + timestamp for offline sync _(bugholic, 01:02, merge)_
+
+- **`51267c2`** Accept client punch id and timestamp on check-in/out for offline sync _(bugholic, 01:00)_
+  > Adds checkInClientId/checkOutClientId (unique) to AttendanceSession so a
+  > replayed punch is idempotent, and an optional occurredAt that is clamped
+  > (no future beyond 5 min skew, max 48h old) and ordered against the day's
+  > sessions. Requires migration 20261217000000_punch_client_ids.
+  <details><summary>7 files</summary>
+
+  - added: `prisma/migrations/20261217000000_punch_client_ids/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/api/attendance/check-in/route.ts`
+  - modified: `src/app/api/attendance/check-out/route.ts`
+  - modified: `src/lib/__tests__/attendance.test.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`a034e4d`** Added user invite and database migrated _(bugholic, 00:07)_
+  <details><summary>21 files</summary>
+
+  - modified: `package-lock.json`
+  - modified: `package.json`
+  - modified: `prisma.config.ts`
+  - added: `prisma/migrations/20261216000000_session_location_flags/migration.sql`
+  - added: `prisma/migrations/20261216010000_enable_rls/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `scripts/copy-storage-from-neon.ts`
+  - added: `scripts/migrate-db-from-neon.ts`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/app/(app)/organization/add-member.tsx`
+  - modified: `src/app/api/attendance/route.ts`
+  - added: `src/app/api/organization/invitations/route.ts`
+  - modified: `src/lib/__tests__/geo.test.ts`
+  - modified: `src/lib/__tests__/storage.test.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/geo.ts`
+  - modified: `src/lib/storage.ts`
+  - added: `src/utils/supabase/client.ts`
+  - added: `src/utils/supabase/middleware.ts`
+  - added: `src/utils/supabase/server.ts`
+  - modified: `vitest.config.ts`
+
+  </details>
+
+- **`cdaff80`** added new database, Added user invite _(bugholic, 00:06)_
+  <details><summary>1 file</summary>
+
+  - deleted: `neon.ts`
+
+  </details>
+
+### 2026-12-16
+
+- **`abc90f2`** Move shift-reminders cron to GitHub Actions (Vercel Hobby allows daily crons only) _(bugholic, 12:32)_
+  <details><summary>2 files</summary>
+
+  - added: `.github/workflows/shift-reminders.yml`
+  - modified: `vercel.json`
+
+  </details>
+
+- **`31844f1`** Added L1 to L2 Emp visibility, Added all employee in emp tab _(bugholic, 12:25)_
+  <details><summary>9 files</summary>
+
+  - added: `.mcp.json`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/employees/page.tsx`
+  - modified: `src/app/api/attendance/department/route.ts`
+  - added: `src/app/api/attendance/reports/route.ts`
+  - modified: `src/app/api/employees/route.ts`
+  - modified: `src/app/api/lookups/route.ts`
+  - added: `src/lib/presence.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+### 2026-12-15
+
+- **`2e4722e`** fixed design _(bugholic, 19:07)_
+  <details><summary>4 files</summary>
+
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/api/locations/[id]/route.ts`
+  - modified: `src/components/ui.tsx`
+
+  </details>
+
+- **`584cef6`** fixed design card _(bugholic, 18:54)_
+  <details><summary>8 files</summary>
+
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - added: `src/app/api/cron/shift-reminders/route.ts`
+  - modified: `src/components/ui.tsx`
+  - added: `src/lib/__tests__/shift-reminders.test.ts`
+  - added: `src/lib/jobs/shift-reminders.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `vercel.json`
+
+  </details>
+
+- **`2fcb4a1`** fixed organizations _(bugholic, 18:43)_
+  <details><summary>9 files</summary>
+
+  - added: `src/app/(app)/organization-management/layout.tsx`
+  - added: `src/app/(app)/organization-management/org-profile-form.tsx`
+  - added: `src/app/(app)/organization-management/page.tsx`
+  - modified: `src/app/(app)/organization/[[...rest]]/page.tsx`
+  - modified: `src/app/(app)/organization/add-member.tsx`
+  - modified: `src/app/api/organization/members/route.ts`
+  - added: `src/app/api/organization/profile/route.ts`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`fe073ca`** fixed name _(bugholic, 18:12)_
+  <details><summary>11 files</summary>
+
+  - modified: `CHECKPOINT.md`
+  - modified: `docs/HRMS-GAP-ANALYSIS.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `postman/collections/PeopleHub/Employees/Flat list of active employees with their manager, for rendering.request.yaml`
+  - modified: `src/app/(app)/org-chart/page.tsx`
+  - modified: `src/app/globals.css`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/__tests__/visibility.test.ts`
+  - modified: `src/lib/permissions.ts`
+  - modified: `src/lib/plans.ts`
+  - modified: `src/lib/visibility.ts`
+
+  </details>
+
+- **`045adb8`** fixed design and data refresh on page change _(bugholic, 18:08)_
+  <details><summary>31 files</summary>
+
+  - added: `prisma/migrations/20261215130000_org_email_domain/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `public/brand/dark-people-hub-logo.png`
+  - added: `public/brand/icon-dark.png`
+  - added: `public/brand/icon-light.png`
+  - added: `public/brand/light-people-hub-logo.png`
+  - added: `public/brand/mark-dark.png`
+  - added: `public/brand/mark-light.png`
+  - added: `public/brand/only_logo-dark.png`
+  - added: `public/brand/only_logo-light.png`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/(app)/employees/page.tsx`
+  - modified: `src/app/(app)/leave/page.tsx`
+  - modified: `src/app/(app)/org-chart/page.tsx`
+  - modified: `src/app/(app)/organization/add-member.tsx`
+  - added: `src/app/api/organization/domain/route.ts`
+  - added: `src/app/api/organization/members/candidates/route.ts`
+  - added: `src/app/apple-icon.png`
+  - modified: `src/app/auth-shell.tsx`
+  - modified: `src/app/favicon.ico`
+  - modified: `src/app/globals.css`
+  - modified: `src/app/layout.tsx`
+  - added: `src/app/select-org/activate-organization.tsx`
+  - modified: `src/app/select-org/page.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - added: `src/lib/__tests__/domain-join.test.ts`
+  - modified: `src/lib/api-client.ts`
+  - added: `src/lib/domain-join.ts`
+  - modified: `src/lib/plans.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`88aa243`** fixed many changes _(bugholic, 17:09)_
+  <details><summary>37 files</summary>
+
+  - added: `prisma/migrations/20261215120000_platform_subscriptions/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `src/app/(app)/attendance/layout.tsx`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - added: `src/app/(app)/employees/layout.tsx`
+  - added: `src/app/(app)/leave/layout.tsx`
+  - added: `src/app/(app)/org-chart/layout.tsx`
+  - added: `src/app/(app)/organization/layout.tsx`
+  - added: `src/app/(app)/roles/layout.tsx`
+  - added: `src/app/(app)/settings/layout.tsx`
+  - added: `src/app/api/attendance/department/route.ts`
+  - modified: `src/app/api/employees/route.ts`
+  - modified: `src/app/api/me/route.ts`
+  - modified: `src/app/api/organization/members/route.ts`
+  - added: `src/app/api/platform/overview/route.ts`
+  - added: `src/app/api/platform/plans/[id]/route.ts`
+  - added: `src/app/api/platform/plans/route.ts`
+  - added: `src/app/api/platform/subscriptions/[organizationId]/route.ts`
+  - added: `src/app/membership-inactive/page.tsx`
+  - added: `src/app/platform/layout.tsx`
+  - added: `src/app/platform/page.tsx`
+  - added: `src/app/platform/platform-console.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - added: `src/components/plan-module-gate.tsx`
+  - modified: `src/lib/__tests__/approvals.test.ts`
+  - modified: `src/lib/__tests__/mcp.test.ts`
+  - modified: `src/lib/__tests__/visibility.test.ts`
+  - modified: `src/lib/authz.ts`
+  - modified: `src/lib/db.ts`
+  - modified: `src/lib/mcp/session.ts`
+  - modified: `src/lib/org.ts`
+  - added: `src/lib/plans.ts`
+  - added: `src/lib/platform-auth.ts`
+  - modified: `src/lib/provision.ts`
+  - modified: `src/lib/session.ts`
+  - added: `src/lib/subscription.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`258229e`** Add org-wide Google Calendar switch to Settings _(bugholic, 02:30)_
+  > New Organization.calendarEnabled (default true, migration
+  > 20261215000000_org_calendar_enabled), exposed on GET/PATCH /api/organization
+  > and the update_organization_settings MCP tool. A CalendarSetting card on the
+  > Settings page toggles it (org.structure).
+  >
+  > When off, calendarFeed() returns the new "disabled" status without calling
+  > Clerk or Google, the dashboard hides the card and the "Show my calendar"
+  > link, and PUT /api/calendar/preference records nothing. Each person's
+  > Employee.calendarOptIn is kept for when it's turned back on.
+  >
+  > Tests for the disabled path and for Clerk 4xx -> needs_permission.
+  <details><summary>14 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - added: `prisma/migrations/20261215000000_org_calendar_enabled/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/dashboard/calendar-card.tsx`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - added: `src/app/(app)/settings/calendar-setting.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - modified: `src/app/api/calendar/preference/route.ts`
+  - modified: `src/app/api/organization/route.ts`
+  - modified: `src/lib/__tests__/calendar.test.ts`
+  - modified: `src/lib/calendar-shared.ts`
+  - modified: `src/lib/calendar.ts`
+  - modified: `src/lib/mcp/tools.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`f66672f`** Ask for Google access again when Clerk can't return a calendar token _(bugholic, 02:24)_
+  > calendarFeed() turned every thrown error into status "error", so a 4xx
+  > ClerkAPIResponseError from getUserOauthAccessToken (expired/revoked grant,
+  > missing refresh token) left the card on a Retry button that could never
+  > succeed. Map Clerk 4xx to needs_permission so the card offers Grant access
+  > (reauthorize), log the Clerk error codes, and show feed.message there.
+  <details><summary>2 files</summary>
+
+  - modified: `src/app/(app)/dashboard/calendar-card.tsx`
+  - modified: `src/lib/calendar.ts`
+
+  </details>
+
+- **`ebc543c`** Fix banner upload 413s and show clear upload errors _(bugholic, 02:17)_
+  > Vercel rejects function bodies over 4.5 MB with a plain-text 413 before
+  > the route runs, but MAX_BANNER_BYTES allowed 5 MB, so 4.5-5 MB files
+  > failed with only "Upload failed (413)".
+  >
+  > - Lower MAX_BANNER_BYTES to 4 MB; move limits to src/lib/upload-limits.ts
+  >   so the client and the route share them
+  > - Resize/re-encode the banner in the browser (max 2400 px wide, WebP with
+  >   JPEG fallback) before upload when it's over the limit or too wide
+  > - Validate type and size client-side; map non-JSON 413/401/403/5xx
+  >   responses and network failures to readable messages
+  > - Show "JPEG, PNG or WebP · max 4 MB" next to the upload button
+  <details><summary>5 files</summary>
+
+  - modified: `src/app/(app)/settings/banner-upload.tsx`
+  - modified: `src/app/api/organization/banner/route.ts`
+  - added: `src/lib/shrink-image.ts`
+  - modified: `src/lib/storage.ts`
+  - added: `src/lib/upload-limits.ts`
+
+  </details>
+
+### 2026-12-14
+
+- **`a5df157`** Log why /api/mcp rejects a token _(bugholic, 13:30)_
+  > clerkInstrumentHandler onAuthFailure now logs the failure reason and
+  > Clerk's verification code/message (never the token) for every refused
+  > request except the client's first unauthenticated one, so a failed
+  > connector sign-in can be diagnosed from the Vercel logs.
+  <details><summary>1 file</summary>
+
+  - modified: `src/app/api/mcp/route.ts`
+
+  </details>
+
+- **`37ef325`** Add MCP connection guide to Settings, gated by org.mcp permission _(bugholic, 13:11)_
+  > - Settings: AI assistant connection card moved next to Email notifications
+  >   and expanded into a per-client guide (Claude, Claude Code, ChatGPT,
+  >   Cursor, VS Code, other), with access notes and troubleshooting.
+  > - New permission org.mcp ("Connect AI assistants (MCP)"), editable in
+  >   Roles & permissions; admins always hold it.
+  > - resolveMcpSession refuses callers without org.mcp, so the permission
+  >   is enforced on /api/mcp, not just the UI.
+  > - Tests and docs (MCP.md, TODO.md X6, MOBILE-HANDOFF.md) updated.
+  <details><summary>8 files</summary>
+
+  - modified: `docs/MCP.md`
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `src/app/(app)/settings/ai-assistant.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - modified: `src/lib/__tests__/mcp.test.ts`
+  - modified: `src/lib/mcp/session.ts`
+  - modified: `src/lib/permissions.ts`
+
+  </details>
+
+- **`e2e6ea8`** added email sender tasks _(bugholic, 12:50)_
+  <details><summary>18 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261213010000_email_settings/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `src/app/(app)/settings/email-setting.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - added: `src/app/api/organization/email/route.ts`
+  - added: `src/app/api/organization/email/test/route.ts`
+  - added: `src/lib/__tests__/email-settings.test.ts`
+  - modified: `src/lib/__tests__/email.test.ts`
+  - added: `src/lib/__tests__/secrets.test.ts`
+  - modified: `src/lib/email/index.ts`
+  - added: `src/lib/email/settings.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `src/lib/permissions.ts`
+  - added: `src/lib/secrets.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+### 2026-12-13
+
+- **`a73d159`** fixed mobile UI nd other features _(bugholic, 18:48)_
+  <details><summary>50 files</summary>
+
+  - `(root)`: 2 modified
+  - `docs/`: 1 added, 2 modified
+  - `openapi/`: 1 modified
+  - `prisma/`: 1 modified
+  - `prisma/migrations/`: 1 added
+  - `scripts/`: 1 added
+  - `src/app/`: 8 added, 11 modified
+  - `src/lib/`: 7 modified, 15 added
+
+  </details>
+
+### 2026-12-02
+
+- **`778afce`** Added edit detail and logo _(bugholic, 18:45)_
+  <details><summary>8 files</summary>
+
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/api/employees/[id]/route.ts`
+  - modified: `src/components/nav-sidebar.tsx`
+  - added: `src/lib/mobile-app.ts`
+
+  </details>
+
+### 2026-11-26
+
+- **`8526848`** HRMS gap work: leave, attendance, notifications, profile (T1-T18, T20-T21) _(bugholic, 18:03)_
+  > - Leave: balance adjustments, combined/grouped requests, preview, return-early/revoke, approvals + reminders
+  > - Attendance: shifts, time zones, custom week-off, auto-close/missing-attendance jobs, admin edit + CSV import
+  > - Notifications: in-app bell, events, daily cron (vercel.json)
+  > - Employee: extended profile with per-section permissions (view/edit_sensitive)
+  > - Migrations 20261127000000..090000, OpenAPI spec, docs/TODO.md, docs/MOBILE-HANDOFF.md
+  > - Vitest suites for each feature (200 tests)
+  <details><summary>149 files</summary>
+
+  - `(root)`: 2 added, 3 modified
+  - `docs/`: 1 added, 1 modified
+  - `openapi/`: 1 modified
+  - `prisma/`: 1 modified
+  - `prisma/migrations/`: 10 added
+  - `src/app/`: 18 added, 34 modified
+  - `src/components/`: 33 added, 3 modified
+  - `src/hooks/`: 2 added
+  - `src/lib/`: 27 added, 13 modified
+
+  </details>
+
+- **`1d8b200`** added other HRMS stuff _(bugholic, 03:02)_
+  <details><summary>73 files</summary>
+
+  - `docs/`: 2 added
+  - `openapi/`: 1 modified
+  - `prisma/`: 1 modified
+  - `prisma/migrations/`: 3 added
+  - `src/app/`: 39 modified, 8 added
+  - `src/components/`: 2 added, 2 modified
+  - `src/lib/`: 6 added, 9 modified
+
+  </details>
+
+### 2026-11-25
+
+- **`8491c3c`** deleted claude files _(bugholic, 10:51)_
+  <details><summary>72 files</summary>
+
+  - `.windsurf/skills/`: 71 deleted
+  - `src/`: 1 modified
+
+  </details>
+
+### 2026-11-24
+
+- **`fa3ac1c`** fixed build _(bugholic, 15:35)_
+  <details><summary>72 files</summary>
+
+  - `.claude/skills/`: 71 deleted
+  - `(root)`: 1 modified
+
+  </details>
+
+- **`7b47c72`** fixed clock _(bugholic, 02:02)_
+  <details><summary>5 files</summary>
+
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/no-access/page.tsx`
+  - modified: `src/app/select-org/page.tsx`
+  - modified: `src/lib/__tests__/dates.test.ts`
+  - modified: `src/lib/dates.ts`
+
+  </details>
+
+- **`b6e8a8c`** Drop deprecated createRouteMatcher; resource-based auth _(bugholic, 01:52)_
+  > Why: Clerk deprecates createRouteMatcher (path-matching auth in middleware can
+  > diverge from how Next routes requests). Warnings appeared on every dev start.
+  >
+  > How: proxy.ts now only runs clerkMiddleware() so auth() works. Authorization
+  > stays with each resource: requirePageSession in (app)/layout and the admin
+  > pages, requireSession in every API route, and the tenant-scoped db client that
+  > refuses to run without an active org. /select-org and /no-access now check for
+  > a signed-in user themselves (previously covered by auth.protect in the proxy).
+  <details><summary>3 files</summary>
+
+  - modified: `src/app/no-access/page.tsx`
+  - modified: `src/app/select-org/page.tsx`
+  - modified: `src/proxy.ts`
+
+  </details>
+
+- **`30c6c5a`** Employee profile photos on Neon Object Storage _(bugholic, 01:49)_
+  > Why: wire the Object Storage service (bucket "assets" in neon.ts) into the app;
+  > Employee.photoUrl existed but nothing populated it.
+  >
+  > How: storage.ts wraps @aws-sdk/client-s3 (path-style; creds/endpoint from the
+  > AWS_* vars `neon deploy` writes). Objects live under
+  > orgs/&lt;orgId>/employees/&lt;employeeId>/photo in the private bucket. The
+  > /api/employees/[id]/photo route (PUT/GET/DELETE) enforces self-or-admin for
+  > writes and tenant scoping for reads, sniffs magic bytes (JPEG/PNG/WebP only,
+  > never trusts Content-Type), caps files at 2 MB and streams reads with nosniff.
+  > photoUrl stores the route URL with ?v=&lt;ts> for cache busting. Avatar renders
+  > the photo; profile page gets Add/Change/Remove controls.
+  >
+  > Tests: sniffing, a real-bucket round trip, and route tests (upload, bytes
+  > round trip, type/size rejection, permissions, cross-org isolation, delete)
+  > against Neon Postgres + Object Storage. 60 passing.
+  <details><summary>10 files</summary>
+
+  - modified: `package-lock.json`
+  - modified: `package.json`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/(app)/employees/page.tsx`
+  - modified: `src/app/(app)/org-chart/page.tsx`
+  - added: `src/app/api/employees/[id]/photo/route.ts`
+  - modified: `src/components/ui.tsx`
+  - added: `src/lib/__tests__/photo-route.test.ts`
+  - added: `src/lib/__tests__/storage.test.ts`
+  - added: `src/lib/storage.ts`
+
+  </details>
+
+- **`68da59a`** Add Neon project config (neon.ts) and @neon packages _(bugholic, 01:44)_
+  > Why: set the app up on Neon (project hidden-lake-02058543, branch production).
+  >
+  > How: `neon init` added neon.ts (private "assets" bucket), @neon/config and
+  > @neon/env, and ignores the local .neon link. Postgres is reached through
+  > DATABASE_URL via the existing Prisma 7 + pg adapter (Node runtime, pooled
+  > endpoint); no driver change. The 5 Prisma migrations were applied with
+  > `prisma migrate deploy`. `neon deploy` (bucket) is pending `neon login`.
+  <details><summary>4 files</summary>
+
+  - modified: `.gitignore`
+  - added: `neon.ts`
+  - modified: `package-lock.json`
+  - modified: `package.json`
+
+  </details>
+
+- **`92fbd07`** Auto-generate employee codes: first two letters of org + serial _(bugholic, 01:33)_
+  > Why: employee codes were typed by hand (or EMP### in provisioning); each
+  > organization should get its own predictable sequence, e.g. AC001.
+  >
+  > How: new Organization table (Clerk org id, name, empPrefix, empSerial).
+  > nextEmpCode() registers the org on first use (prefix from its Clerk name,
+  > fixed thereafter so renames don't change codes) and takes the next serial via
+  > an atomic increment. Used by provisionEmployee and POST /api/employees; the
+  > empCode field is gone from the create schema and the add-employee form. Seed
+  > uses SEED_ORG_NAME and sets the counter. Tenant client refuses the
+  > Organization model (use dbUnscoped).
+  <details><summary>13 files</summary>
+
+  - added: `prisma/migrations/20261124020000_organization_emp_serial/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `prisma/seed.ts`
+  - modified: `src/app/(app)/employees/new/page.tsx`
+  - modified: `src/app/api/employees/route.ts`
+  - added: `src/lib/__tests__/emp-code-counter.test.ts`
+  - added: `src/lib/__tests__/emp-code.test.ts`
+  - modified: `src/lib/authz.ts`
+  - modified: `src/lib/db.ts`
+  - added: `src/lib/emp-code.ts`
+  - added: `src/lib/org.ts`
+  - modified: `src/lib/provision.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`a2e25b5`** Add "Add existing user" to organization admin page _(bugholic, 01:30)_
+  > Why: the Clerk instance doesn't support email invitations, so admins need a
+  > way to add people who already have an account without sending an email.
+  >
+  > How: POST /api/organization/members (ADMIN only) looks the Clerk user up by
+  > email and calls organizations.createOrganizationMembership with the chosen
+  > role (org:admin / org:manager / org:member), mapping Clerk errors to 4xx. The
+  > form lives on /organization above OrganizationProfile. The Employee record is
+  > still created/linked on the person's first visit.
+  <details><summary>4 files</summary>
+
+  - modified: `src/app/(app)/organization/[[...rest]]/page.tsx`
+  - added: `src/app/(app)/organization/add-member.tsx`
+  - added: `src/app/api/organization/members/route.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`a075178`** Multi-tenant organizations via Clerk Organizations _(bugholic, 01:14)_
+  > Why: let separate companies use PeopleHub with fully isolated data, each
+  > managing its own departments, designations, locations and people. Roles come
+  > from Clerk org roles; existing local data was wiped (dev DB reset).
+  >
+  > How:
+  > - Schema: organizationId (Clerk org id) on every tenant table, per-org
+  >   uniques, User/passwordHash dropped, Employee.clerkUserId added. Migration
+  >   20261124010000_multi_tenant_clerk.
+  > - db.ts: tenant-scoped Prisma client extension reads the active org from
+  >   Clerk auth() and ANDs it into every read/update/delete and stamps it on
+  >   every create/upsert; no active org fails closed. dbUnscoped is for
+  >   seed/maintenance only.
+  > - authz.ts: session = Clerk user + active org + Employee row; role from
+  >   orgRole (org:admin->ADMIN, org:manager->MANAGER). First visit provisions
+  >   the Employee (link by verified email, or create + leave balances) and
+  >   seeds default leave types for a new org (provision.ts).
+  > - refs.ts validates caller-supplied FKs against the org.
+  > - New: /select-org, /organization (OrganizationProfile), /settings, and
+  >   departments/designations APIs. Sidebar gets OrganizationSwitcher.
+  > - Clerk UI themed from the app's CSS tokens (clerk-appearance.ts).
+  > - Removed jose/bcryptjs; seed is org-aware (SEED_ORG_ID).
+  > - Tests: real-DB tenant isolation suite (45 passing).
+  <details><summary>30 files</summary>
+
+  - modified: `package-lock.json`
+  - modified: `package.json`
+  - added: `prisma/migrations/20261124010000_multi_tenant_clerk/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `prisma/seed.ts`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/(app)/employees/new/page.tsx`
+  - added: `src/app/(app)/organization/[[...rest]]/page.tsx`
+  - added: `src/app/(app)/settings/name-list.tsx`
+  - added: `src/app/(app)/settings/page.tsx`
+  - added: `src/app/api/departments/[id]/route.ts`
+  - added: `src/app/api/departments/route.ts`
+  - added: `src/app/api/designations/[id]/route.ts`
+  - added: `src/app/api/designations/route.ts`
+  - modified: `src/app/api/employees/[id]/route.ts`
+  - modified: `src/app/api/employees/route.ts`
+  - modified: `src/app/api/holidays/route.ts`
+  - modified: `src/app/layout.tsx`
+  - added: `src/app/select-org/page.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - added: `src/lib/__tests__/tenant-scope.test.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/authz.ts`
+  - added: `src/lib/clerk-appearance.ts`
+  - modified: `src/lib/db.ts`
+  - modified: `src/lib/locations.ts`
+  - added: `src/lib/provision.ts`
+  - added: `src/lib/refs.ts`
+  - modified: `src/lib/session.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`4392efb`** Replace custom JWT auth with Clerk _(bugholic, 00:52)_
+  > Why: move authentication to Clerk instead of the hand-rolled jose/bcrypt
+  > session cookie. Users start fresh in Clerk (no hash import).
+  >
+  > How: @clerk/nextjs; proxy.ts is now clerkMiddleware (pages protected,
+  > /api answers 401 itself). authz.ts keeps getSession/requirePageSession/
+  > requireSession but resolves the Clerk user to a local User+Employee by
+  > verified primary email (React cache() per request), so roles and the
+  > Session shape are unchanged for the ~30 callers. Added /sign-in, /sign-up
+  > and /no-access pages; removed /login and /api/auth/*; sidebar signs out via
+  > useClerk. session.ts is now types only.
+  <details><summary>14 files</summary>
+
+  - modified: `package-lock.json`
+  - modified: `package.json`
+  - deleted: `src/app/api/auth/login/route.ts`
+  - deleted: `src/app/api/auth/logout/route.ts`
+  - added: `src/app/auth-shell.tsx`
+  - modified: `src/app/layout.tsx`
+  - deleted: `src/app/login/page.tsx`
+  - added: `src/app/no-access/page.tsx`
+  - added: `src/app/sign-in/[[...sign-in]]/page.tsx`
+  - added: `src/app/sign-up/[[...sign-up]]/page.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/authz.ts`
+  - modified: `src/lib/session.ts`
+  - modified: `src/proxy.ts`
+
+  </details>
+
+- **`48fd3a1`** Upgrade Next.js 16.4.2 -> 16.4.6 (security advisory) _(bugholic, 00:36)_
+  > Why: 16.4.2 is affected by a published security advisory; 16.4.6 is the
+  > patched same-major release, so no codemod or migration guide applies.
+  >
+  > How: pinned next to 16.4.6 in package.json/package-lock.json and set
+  > experimental.agentUpgrade = "security" in next.config.ts. Verified with
+  > tsc, vitest (39 passing) and next build.
+  <details><summary>3 files</summary>
+
+  - modified: `next.config.ts`
+  - modified: `package-lock.json`
+  - modified: `package.json`
+
+  </details>
+
+### 2026-10-19
+
+- **`ee5fe80`** updated check in feature _(bugholic, 11:30)_
+  <details><summary>32 files</summary>
+
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261019044304_office_geofence_remote_work/migration.sql`
+  - added: `prisma/migrations/20261019060000_attendance_sessions/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/(app)/employees/new/page.tsx`
+  - modified: `src/app/(app)/employees/page.tsx`
+  - modified: `src/app/(app)/layout.tsx`
+  - modified: `src/app/(app)/leave/page.tsx`
+  - modified: `src/app/(app)/org-chart/page.tsx`
+  - modified: `src/app/api/attendance/check-in/route.ts`
+  - modified: `src/app/api/attendance/check-out/route.ts`
+  - added: `src/app/api/attendance/remote-requests/[id]/approve/route.ts`
+  - added: `src/app/api/attendance/remote-requests/[id]/reject/route.ts`
+  - added: `src/app/api/attendance/remote-requests/route.ts`
+  - added: `src/app/api/locations/[id]/route.ts`
+  - added: `src/app/api/locations/route.ts`
+  - modified: `src/app/globals.css`
+  - modified: `src/app/layout.tsx`
+  - modified: `src/app/login/page.tsx`
+  - added: `src/components/icons.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/components/ui.tsx`
+  - modified: `src/lib/__tests__/attendance.test.ts`
+  - added: `src/lib/__tests__/geo.test.ts`
+  - modified: `src/lib/attendance.ts`
+  - added: `src/lib/geo.ts`
+  - added: `src/lib/locations.ts`
+  - added: `src/lib/punch.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
+
+- **`02602b2`** completed the website _(bugholic, 09:51)_
+  <details><summary>156 files</summary>
+
+  - `.postman/`: 1 added
+  - `(root)`: 4 modified, 1 added
+  - `openapi/`: 1 added
+  - `postman/collections/`: 106 added
+  - `postman/environments/`: 1 added
+  - `prisma/`: 1 added
+  - `src/`: 1 added
+  - `src/app/`: 31 added, 2 modified
+  - `src/components/`: 2 added
+  - `src/lib/`: 4 added, 1 modified
+
+  </details>
+
+### 2026-10-18
+
+- **`18317b9`** added project _(bugholic, 21:13)_
+  <details><summary>231 files</summary>
+
+  - `.agents/skills/`: 71 added
+  - `.claude/skills/`: 71 added
+  - `.windsurf/skills/`: 71 added
+  - `(root)`: 3 modified, 4 added
+  - `prisma/`: 1 added
+  - `prisma/migrations/`: 2 added
+  - `src/lib/`: 8 added
+
+  </details>
+
+### 2026-10-17
+
+- **`9ad02f6`** Initial commit from Create Next App _(bugholic, 05:07)_
+  <details><summary>17 files</summary>
+
+  - added: `.gitignore`
+  - added: `AGENTS.md`
+  - added: `README.md`
+  - added: `eslint.config.mjs`
+  - added: `next.config.ts`
+  - added: `package-lock.json`
+  - added: `package.json`
+  - added: `public/file.svg`
+  - added: `public/globe.svg`
+  - added: `public/next.svg`
+  - added: `public/vercel.svg`
+  - added: `public/window.svg`
+  - added: `src/app/favicon.ico`
+  - added: `src/app/globals.css`
+  - added: `src/app/layout.tsx`
+  - added: `src/app/page.tsx`
+  - added: `tsconfig.json`
+
+  </details>
+
+<!-- COMMIT-LEDGER:END -->
