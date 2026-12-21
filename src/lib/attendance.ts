@@ -62,6 +62,14 @@ export function combineWorkMode(session: SessionMode): DayMode {
   return session;
 }
 
+/**
+ * Final mode of a session: decided by the check-out location alone. Inside an office geofence
+ * it is OFFICE; outside every geofence (or no fix) it is REMOTE, so HR gets a remote work request.
+ */
+export function resolveEndedSessionMode(checkedOutAtOffice: boolean): SessionMode {
+  return checkedOutAtOffice ? "OFFICE" : "REMOTE";
+}
+
 /** Latest session's OFFICE/REMOTE (sessions oldest to newest); the stored mode only as a fallback. */
 export function effectiveDayMode(stored: string | null | undefined, sessions: { workMode: string | null }[]): DayMode | null {
   for (let i = sessions.length - 1; i >= 0; i -= 1) {
@@ -245,8 +253,10 @@ export const MAX_OVERNIGHT_MS = 16 * 60 * 60_000;
 
 /**
  * Ends the open session and adds it to the day's worked time.
- * Ending a remote session raises the day's remote work request for HR, or adds the time to it;
- * a request HR already decided goes back to PENDING so the new time gets reviewed too.
+ * The check-out location is matched against the office geofences again: a check-out outside all
+ * of them (or with no location) makes the session REMOTE. Ending a remote session raises the
+ * day's remote work request for HR, or adds the time to it; a request HR already decided goes
+ * back to PENDING so the new time gets reviewed too.
  */
 export async function checkOut(employeeId: string, location: PunchLocation | null, now = new Date(), clientId: string | null = null) {
   const replay = await replayedLog(employeeId, { checkOutClientId: clientId });
@@ -254,6 +264,8 @@ export async function checkOut(employeeId: string, location: PunchLocation | nul
   const tz = await employeeTimeZone(employeeId);
   const today = parseIsoDate(todayIso(now, tz));
   const shift = await shiftContext(employeeId, addDays(today, -1), today, tz);
+  // Read outside the transaction: interactive transactions time out after 5s.
+  const checkOutOffice = await matchOfficeAt(location);
   return db.$transaction(async (tx) => {
     // Today’s open session, else one still open from yesterday that started recently enough
     // to be an overnight shift (an older one is a forgotten check-out, left for the auto-close job).
@@ -274,6 +286,7 @@ export async function checkOut(employeeId: string, location: PunchLocation | nul
     if (now < session.checkIn) throw conflict("This check-out is earlier than the check-in", "PUNCH_OUT_OF_ORDER");
 
     const minutes = workedMinutes(session.checkIn, now);
+    const endedMode = resolveEndedSessionMode(!!checkOutOffice);
     await tx.attendanceSession.update({
       where: { id: session.id },
       data: {
@@ -282,9 +295,10 @@ export async function checkOut(employeeId: string, location: PunchLocation | nul
         checkOutLatitude: location?.latitude ?? null,
         checkOutLongitude: location?.longitude ?? null,
         checkOutAccuracy: location?.accuracy ?? null,
+        workMode: endedMode,
       },
     });
-    if (session.workMode === "REMOTE") {
+    if (endedMode === "REMOTE") {
       if (!log.remoteRequest) {
         await tx.remoteWorkRequest.create({
           data: { employeeId, attendanceLogId: log.id, date, checkIn: session.checkIn, checkOut: now, remoteMinutes: minutes },
@@ -304,11 +318,11 @@ export async function checkOut(employeeId: string, location: PunchLocation | nul
       }
     }
     const worked = log.workedMinutes + minutes;
-    const sessions = log.sessions.map((x) => (x.id === session.id ? { ...x, checkOut: now } : x));
+    const sessions = log.sessions.map((x) => (x.id === session.id ? { ...x, checkOut: now, workMode: endedMode } : x));
     const metrics = metricsForLog(shift, { ...log, workedMinutes: worked, sessions });
     return tx.attendanceLog.update({
       where: { id: log.id },
-      data: { checkOut: now, workedMinutes: worked, ...metrics },
+      data: { checkOut: now, workedMinutes: worked, workMode: combineWorkMode(endedMode), ...metrics },
       include: logInclude,
     });
   }, TX_OPTIONS);
