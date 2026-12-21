@@ -975,7 +975,7 @@ paths:
                 locationId: { type: string, nullable: true, description: "Admins only" }
                 reportingManagerId: { type: string, nullable: true, description: "Admins only; can't be the employee or anyone in their reporting line (400 REPORTING_CYCLE)" }
                 shiftId: { type: string, nullable: true, description: "Admins only (employees.edit); null = the organization default shift" }
-                status: { type: string, enum: [ACTIVE, INACTIVE], description: "Admins only" }
+                status: { type: string, enum: [ACTIVE, INACTIVE], description: "Changing it needs employees.deactivate (as DELETE does), not just employees.edit; reactivating counts against the plan's employee limit (403 PLAN_LIMIT_REACHED)" }
       responses:
         "200":
           description: OK

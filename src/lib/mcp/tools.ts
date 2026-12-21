@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { isAdmin, requirePermission, requireSession } from "@/lib/authz";
 import { PERMISSION_GROUPS, ROLE_PRESETS } from "@/lib/permissions";
 import type { Session } from "@/lib/session";
-import { currentCycleYear } from "@/lib/timezone";
+import { currentCycleYear, employeeTimeZone } from "@/lib/timezone";
+import { todayIso } from "@/lib/dates";
 import { callRoute, describeError, type RouteCall, type RouteResult } from "./call-route";
 import type { OrgChoice } from "./session";
 
@@ -29,9 +30,15 @@ import * as employeeRoute from "@/app/api/employees/[id]/route";
 import * as employeeRoleRoute from "@/app/api/employees/[id]/access-role/route";
 import * as rolesRoute from "@/app/api/roles/route";
 import * as roleRoute from "@/app/api/roles/[id]/route";
+import * as attendanceRoute from "@/app/api/attendance/route";
+import * as checkInRoute from "@/app/api/attendance/check-in/route";
+import * as checkOutRoute from "@/app/api/attendance/check-out/route";
+import * as leaveRequestsRoute from "@/app/api/leave/requests/route";
+import * as leavePreviewRoute from "@/app/api/leave/requests/preview/route";
+import * as leaveCancelRoute from "@/app/api/leave/requests/[id]/cancel/route";
 
 /**
- * The company-setup tools the MCP endpoint (src/app/api/mcp/route.ts) exposes. Every write goes
+ * The company-setup and employee self-service tools the MCP endpoint (src/app/api/mcp/route.ts) exposes. Every write goes
  * through the app's own route handler (see call-route.ts), so a tool can do exactly what the
  * caller could do in the web app and nothing more: permissions, validation and duplicate rules
  * are the API's.
@@ -476,11 +483,13 @@ type Balance = { leaveTypeId: string; code: string; name: string; granted: numbe
 const getLeaveBalances = tool({
   name: "get_leave_balances",
   title: "Get leave balances",
-  description: "An employee's leave balances for a year, per leave type: granted (annual grant + carried forward), used, pending and available days.",
-  input: z.object({ employee: employeeArg, year: yearArg }),
+  description:
+    "Leave balances for a year, per leave type: granted (annual grant + carried forward), used, pending and available days. " +
+    "Omit employee for your own; someone else's needs leave approval rights over them.",
+  input: z.object({ employee: employeeArg.optional().describe("The employee's email, employee code or id; omit for yourself"), year: yearArg }),
   annotations: { readOnlyHint: true },
-  run: async ({ employee, year }) => {
-    const employeeId = (await refResolver().employee(employee))!;
+  run: async ({ employee, year }, { session }) => {
+    const employeeId = employee ? (await refResolver().employee(employee))! : session.employeeId;
     return unwrap(await callRoute(leaveBalancesRoute.GET, { path: "/api/leave/balances", query: { employeeId, year } }));
   },
 });
@@ -588,7 +597,8 @@ const nullableRef = (what: string) => nameOrId(what).nullable().optional().descr
 const updateEmployee = tool({
   name: "update_employee",
   title: "Update employee",
-  description: "Change an employee's details, department, designation, location, shift, reporting manager or status (INACTIVE deactivates). Send only the fields to change.",
+  description:
+    "Change an employee's details, department, designation, location, shift, reporting manager or status (INACTIVE deactivates, ACTIVE reactivates; either needs the deactivate-employees permission and reactivating counts against the plan's employee limit). Send only the fields to change.",
   input: z.object({
     employee: z.string().describe("The employee's email, employee code or id"),
     firstName: z.string().optional(),
@@ -678,6 +688,121 @@ const assignAccessRole = tool({
   },
 });
 
+// ---- Employee self-service: the caller's own attendance and leave ----
+// These need no setup permission, only what every member can do in the web app (permissions.ts SELF_SERVICE).
+
+const REMOTE_PUNCH_NOTE =
+  "An assistant sends no GPS location, so this is recorded as a remote (not in-office) session; checking out of it raises a remote-work request for HR to review. " +
+  "For a geofenced office check-in, use the PeopleHub app.";
+
+const getMyAttendance = tool({
+  name: "get_my_attendance",
+  title: "Get my attendance",
+  description:
+    "Your own attendance for a month, day by day (status, check-in/out, worked minutes, sessions, open session), with a summary. " +
+    "Without a month it is the current one, and `today` is today's entry: use it to see whether you are checked in (openSince is set) before check_in or check_out.",
+  input: z.object({ month: z.string().optional().describe("YYYY-MM; default the current month") }),
+  annotations: { readOnlyHint: true },
+  run: async ({ month }, { session }) => {
+    const today = todayIso(new Date(), await employeeTimeZone(session.employeeId));
+    const data = unwrap(
+      await callRoute<{ days: { date: string }[] }>(attendanceRoute.GET, { path: "/api/attendance", query: { month: month ?? today.slice(0, 7) } }),
+    );
+    return { ...data, today: data.days.find((d) => d.date === today) ?? null };
+  },
+});
+
+const checkIn = tool({
+  name: "check_in",
+  title: "Check in",
+  description: `Check yourself in now, starting a work session. Fails if you are already checked in. ${REMOTE_PUNCH_NOTE}`,
+  input: z.object({}),
+  run: async () => ({ ...unwrap(await callRoute<object>(checkInRoute.POST, { method: "POST", path: "/api/attendance/check-in" })), note: REMOTE_PUNCH_NOTE }),
+});
+
+const checkOut = tool({
+  name: "check_out",
+  title: "Check out",
+  description:
+    "Check yourself out now, ending your open work session (also one still open from an overnight shift that began yesterday). Fails if you aren't checked in. " +
+    "A session ended here counts as remote work and goes to HR as a remote-work request.",
+  input: z.object({}),
+  run: async () => unwrap(await callRoute(checkOutRoute.POST, { method: "POST", path: "/api/attendance/check-out" })),
+});
+
+const dayPart = z
+  .enum(["FULL", "FIRST_HALF", "SECOND_HALF"])
+  .optional()
+  .describe("FULL (default) or a half day; a half day needs fromDate = toDate and a leave type that allows half days");
+
+const previewLeave = tool({
+  name: "preview_leave",
+  title: "Preview leave",
+  description:
+    "Before applying: how many working days a leave from fromDate to toDate takes for you (weekly offs and holidays don't count), whether the leave type's balance covers it, " +
+    "and, when it doesn't, a suggested split across your other leave types (pass it to apply_leave as parts). Nothing is submitted.",
+  input: z.object({ leaveType: z.string().describe("Leave type code (e.g. CL), name or id"), fromDate: isoDate, toDate: isoDate, dayPart }),
+  annotations: { readOnlyHint: true },
+  run: async ({ leaveType, fromDate, toDate, dayPart }) => {
+    const leaveTypeId = await refResolver().leaveType(leaveType);
+    return unwrap(await callRoute(leavePreviewRoute.GET, { path: "/api/leave/requests/preview", query: { leaveTypeId, fromDate, toDate, dayPart: dayPart ?? "FULL" } }));
+  },
+});
+
+const applyLeave = tool({
+  name: "apply_leave",
+  title: "Apply for leave",
+  description:
+    "Apply for leave for yourself; it goes to your approver as PENDING and they are notified. Give leaveType for one type, or parts to split one date range across several types in order " +
+    "(combined leave, full days only, e.g. 3 days CL then 2 days EL). Refused if the balance doesn't cover it, the dates overlap leave you already have, or the range crosses the organization's year cycle. " +
+    "Read the type, dates, day part and reason back to the user and get their confirmation before calling; preview_leave shows the day count and balance first.",
+  input: z.object({
+    leaveType: z.string().optional().describe("Leave type code (e.g. CL), name or id. Not with parts."),
+    fromDate: isoDate,
+    toDate: isoDate,
+    dayPart,
+    reason: z.string().describe("Why, shown to your approver (3-500 characters)"),
+    parts: z
+      .array(z.object({ leaveType: z.string().describe("Leave type code, name or id"), days: z.number().int().min(1) }))
+      .optional()
+      .describe("Combined leave: 2-5 types whose days add up to the working days in the range. Not with leaveType or a half day."),
+  }),
+  run: async ({ leaveType, fromDate, toDate, dayPart, reason, parts }) => {
+    const refs = refResolver();
+    if (parts?.length) {
+      if (leaveType) throw new ToolError("Give either leaveType or parts, not both.");
+      const body = { fromDate, toDate, reason, parts: await Promise.all(parts.map(async (p) => ({ leaveTypeId: await refs.leaveType(p.leaveType), days: p.days }))) };
+      return unwrap(await callRoute(leaveRequestsRoute.POST, { path: "/api/leave/requests", body }));
+    }
+    if (!leaveType) throw new ToolError("Give leaveType (or parts for a combined leave).");
+    const body = { leaveTypeId: await refs.leaveType(leaveType), fromDate, toDate, dayPart: dayPart ?? "FULL", reason };
+    return unwrap(await callRoute(leaveRequestsRoute.POST, { path: "/api/leave/requests", body }));
+  },
+});
+
+const listMyLeaveRequests = tool({
+  name: "list_my_leave_requests",
+  title: "List my leave requests",
+  description: "Your own leave requests, newest first, with ids, dates, days, status and approver. Use it to find the id for withdraw_leave.",
+  input: z.object({
+    status: z.enum(["PENDING", "APPROVED", "REJECTED", "CANCELLED"]).optional(),
+    year: yearArg.describe("Cycle year (see yearCycle in get_company_setup); omit for all years"),
+  }),
+  annotations: { readOnlyHint: true },
+  run: async ({ status, year }) => unwrap(await callRoute(leaveRequestsRoute.GET, { path: "/api/leave/requests", query: { scope: "mine", status, year } })),
+});
+
+const withdrawLeave = tool({
+  name: "withdraw_leave",
+  title: "Withdraw leave",
+  description:
+    "Withdraw (cancel) one of your own leave requests by id: a pending one, or an approved one that hasn't started yet (its days go back to your balance). " +
+    "A combined leave is withdrawn as a whole. Leave that has already started can't be withdrawn here; return early from the PeopleHub app instead. Confirm with the user first.",
+  input: z.object({ id: id.describe("Leave request id from list_my_leave_requests") }),
+  annotations: { destructiveHint: true, idempotentHint: true },
+  run: async ({ id }) => unwrap(await callRoute(leaveCancelRoute.POST, { method: "POST", path: `/api/leave/requests/${id}/cancel`, params: { id } })),
+});
+
 export const MCP_TOOLS: McpTool[] = [
   getCompanySetup,
   listEmployees,
@@ -705,4 +830,11 @@ export const MCP_TOOLS: McpTool[] = [
   createAccessRole,
   updateAccessRole,
   assignAccessRole,
+  getMyAttendance,
+  checkIn,
+  checkOut,
+  previewLeave,
+  applyLeave,
+  listMyLeaveRequests,
+  withdrawLeave,
 ];
