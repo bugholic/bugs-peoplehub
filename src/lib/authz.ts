@@ -9,6 +9,7 @@ import { ApiError, badRequest, forbidden, unauthorized } from "./errors";
 import { provisionEmployee } from "./provision";
 import { roleFromOrgRole, type Role, type Session } from "./session";
 import { effectivePermissions, type Permission } from "./permissions";
+import { organizationRoleDefaults } from "./access-roles";
 import { getPlanAccess } from "./subscription";
 import { idempotent } from "./idempotency";
 import { MODULE_LABEL, moduleForApiPath, type ModuleKey } from "./plans";
@@ -48,9 +49,13 @@ export async function sessionForMember(
       ? await db.accessRole.findUnique({ where: { id: employee.accessRoleId } })
       : null;
   const role = roleFromOrgRole(orgRole);
+  // Built-in role defaults are only read when they apply: not for admins, nor for anyone with a custom role.
+  const [plan, roleDefaults] = await Promise.all([
+    getPlanAccess(orgId),
+    role !== "ADMIN" && !accessRole ? organizationRoleDefaults(orgId) : undefined,
+  ]);
   // Clerk org admins can't be narrowed by a custom role, so an org can never lock itself out.
-  const permissions = effectivePermissions(role, accessRole?.permissions);
-  const plan = await getPlanAccess(orgId);
+  const permissions = effectivePermissions(role, accessRole?.permissions, roleDefaults);
 
   return {
     userId,

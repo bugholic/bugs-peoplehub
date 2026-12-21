@@ -30,6 +30,7 @@ import * as employeeRoute from "@/app/api/employees/[id]/route";
 import * as employeeRoleRoute from "@/app/api/employees/[id]/access-role/route";
 import * as rolesRoute from "@/app/api/roles/route";
 import * as roleRoute from "@/app/api/roles/[id]/route";
+import * as roleDefaultsRoute from "@/app/api/roles/defaults/route";
 import * as attendanceRoute from "@/app/api/attendance/route";
 import * as checkInRoute from "@/app/api/attendance/check-in/route";
 import * as checkOutRoute from "@/app/api/attendance/check-out/route";
@@ -231,13 +232,15 @@ const getCompanySetup = tool({
       }>(holidaysRoute.GET, { path: "/api/holidays" }),
       get<{ total: number }>(employeesRoute.GET, { path: "/api/employees", query: { pageSize: 1 } }),
     ]);
-    const roles = isAdmin(session)
-      ? (await get<{ items: { id: string; name: string; permissions: string[] }[] }>(rolesRoute.GET, { path: "/api/roles" })).items.map((r) => ({
-          id: r.id,
-          name: r.name,
-          permissions: r.permissions,
-        }))
+    const roleList = isAdmin(session)
+      ? await get<{
+          items: { id: string; name: string; permissions: string[] }[];
+          builtIn: { key: string; name: string; permissions: string[]; editable: boolean; customized: boolean }[];
+        }>(rolesRoute.GET, { path: "/api/roles" })
       : undefined;
+    const roles = roleList?.items.map((r) => ({ id: r.id, name: r.name, permissions: r.permissions }));
+    // What each org role grants people with no custom role; MANAGER and EMPLOYEE are editable with update_built_in_role.
+    const builtInRoles = roleList?.builtIn.map((b) => ({ orgRole: b.key, name: b.name, permissions: b.permissions, editable: b.editable, customized: b.customized }));
 
     const can = (p: string) => (session.permissions as string[]).includes(p);
     const missing: string[] = [];
@@ -279,6 +282,7 @@ const getCompanySetup = tool({
       holidays: { year: holidays.year, label: holidays.cycle.label, items: holidays.items.map((h) => ({ id: h.id, date: h.date, name: h.name, location: h.location?.name ?? "All locations" })) },
       employeeCount: employees.total,
       ...(roles ? { roles } : {}),
+      ...(builtInRoles ? { builtInRoles } : {}),
       stillToDo: missing,
     };
   },
@@ -666,6 +670,19 @@ const updateAccessRole = tool({
   run: async ({ id, ...body }) => unwrap(await callRoute(roleRoute.PATCH, { method: "PATCH", path: `/api/roles/${id}`, body, params: { id } })),
 });
 
+const updateBuiltInRole = tool({
+  name: "update_built_in_role",
+  title: "Update built-in role",
+  description:
+    "Change what the built-in MANAGER or EMPLOYEE org role grants everyone who holds it and has no custom access role, from permission keys (see list_permissions); permissions null restores PeopleHub's default. ADMIN always has every permission and can't be changed. Organization admins only.",
+  input: z.object({
+    role: z.enum(["MANAGER", "EMPLOYEE"]),
+    permissions: roleFields.permissions.nullable(),
+  }),
+  annotations: { idempotentHint: true },
+  run: async (body) => unwrap(await callRoute(roleDefaultsRoute.PUT, { method: "PUT", path: "/api/roles/defaults", body })),
+});
+
 const assignAccessRole = tool({
   name: "assign_access_role",
   title: "Assign access role",
@@ -829,6 +846,7 @@ export const MCP_TOOLS: McpTool[] = [
   addOrganizationMember,
   createAccessRole,
   updateAccessRole,
+  updateBuiltInRole,
   assignAccessRole,
   getMyAttendance,
   checkIn,

@@ -125,24 +125,53 @@ export const ROLE_PRESETS: RolePreset[] = [
 
 const preset = (id: string) => ROLE_PRESETS.find((p) => p.id === id)!.permissions;
 
+/** Built-in org roles whose default permissions an org admin can change on /roles. ADMIN is always everything. */
+export const EDITABLE_BUILT_IN_ROLES = ["MANAGER", "EMPLOYEE"] as const;
+export type EditableBuiltInRole = (typeof EDITABLE_BUILT_IN_ROLES)[number];
+
 /**
- * Permissions for someone with no custom role assigned, from their Clerk org role.
- * Mirrors what each Clerk role could do before custom roles existed.
+ * An organization's own permissions for the built-in roles (`Organization.roleDefaults`).
+ * A missing key means that role uses the factory default below.
  */
-export function defaultPermissions(clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE"): Permission[] {
+export type RoleDefaults = Partial<Record<EditableBuiltInRole, Permission[]>>;
+
+/** Reads `Organization.roleDefaults` (JSON), dropping anything malformed or no longer in the catalog. */
+export function parseRoleDefaults(json: unknown): RoleDefaults {
+  const out: RoleDefaults = {};
+  if (!json || typeof json !== "object" || Array.isArray(json)) return out;
+  for (const role of EDITABLE_BUILT_IN_ROLES) {
+    const v = (json as Record<string, unknown>)[role];
+    if (Array.isArray(v)) out[role] = sanitizePermissions(v.filter((k): k is string => typeof k === "string"));
+  }
+  return out;
+}
+
+/** What a built-in role grants before an admin changes it. */
+export function factoryDefaultPermissions(clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE"): Permission[] {
   if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
   if (clerkRole === "MANAGER") return preset("manager");
   return preset("employee");
 }
 
 /**
+ * Permissions for someone with no custom role assigned, from their Clerk org role: the
+ * organization's own list for that role when it has set one, else the factory default.
+ */
+export function defaultPermissions(clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE", overrides: RoleDefaults = {}): Permission[] {
+  if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
+  return overrides[clerkRole] ?? factoryDefaultPermissions(clerkRole);
+}
+
+/**
  * Effective permissions for a member: Clerk org admins always hold everything (so an org
- * can never lock itself out); otherwise a custom access role's list, else the Clerk role default.
+ * can never lock itself out); otherwise a custom access role's list, else their built-in
+ * role's default (the organization's override, if any).
  */
 export function effectivePermissions(
   clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE",
   accessRolePermissions: readonly string[] | null | undefined,
+  overrides: RoleDefaults = {},
 ): Permission[] {
   if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
-  return accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(clerkRole);
+  return accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(clerkRole, overrides);
 }

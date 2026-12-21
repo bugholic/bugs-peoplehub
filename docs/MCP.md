@@ -23,7 +23,7 @@
 
 Read: `get_company_setup` (start here: everything with ids, what you may change, `stillToDo` checklist), `list_employees`, `list_holidays`, `list_permissions`, `get_leave_balances`.
 
-Write: `update_organization_settings`, `add_departments`, `delete_department`, `add_designations`, `delete_designation`, `create_location`, `update_location`, `create_shift`, `update_shift`, `delete_shift`, `create_leave_type`, `update_leave_type`, `adjust_leave_balance`, `add_holidays`, `delete_holiday`, `add_employees`, `update_employee`, `add_organization_member`, `create_access_role`, `update_access_role`, `assign_access_role`.
+Write: `update_organization_settings`, `add_departments`, `delete_department`, `add_designations`, `delete_designation`, `create_location`, `update_location`, `create_shift`, `update_shift`, `delete_shift`, `create_leave_type`, `update_leave_type`, `adjust_leave_balance`, `add_holidays`, `delete_holiday`, `add_employees`, `update_employee`, `add_organization_member`, `create_access_role`, `update_access_role`, `update_built_in_role` (MANAGER / EMPLOYEE defaults; ADMIN is fixed), `assign_access_role`.
 
 - Batch tools (`add_departments`, `add_designations`, `add_holidays`, `add_employees`) return `{ created, skipped, failed, summary }`; duplicates are skipped, so re-running is safe; one bad row doesn't stop the rest.
 - Departments, designations, locations, shifts and access roles can be given by **name** (case-insensitive) or id; employees/managers by email, employee code or id. An unknown name fails with the list of existing names.

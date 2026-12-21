@@ -1,6 +1,6 @@
 import { currentOrganizationId, db } from "./db";
-import { clerkRolesByUser, employeesWithPermission } from "./access-roles";
-import { effectivePermissions } from "./permissions";
+import { clerkRolesByUser, employeesWithPermission, organizationRoleDefaults } from "./access-roles";
+import { effectivePermissions, type RoleDefaults } from "./permissions";
 import { notify } from "./notifications";
 import { formatDate } from "./dates";
 import type { Role } from "./session";
@@ -40,27 +40,35 @@ const candidateSelect = {
  * With no Clerk roles available (API failure), trusts the reporting line rather than
  * dumping every request on HR.
  */
-export function canApproveFor(c: Candidate, module: ApprovalModule, roles: ReadonlyMap<string, Role>): boolean {
+export function canApproveFor(c: Candidate, module: ApprovalModule, roles: ReadonlyMap<string, Role>, defaults: RoleDefaults = {}): boolean {
   if (c.status !== "ACTIVE" || !c.clerkUserId) return false;
   if (roles.size === 0) return true;
-  const perms = effectivePermissions(roles.get(c.clerkUserId) ?? "EMPLOYEE", c.accessRole?.permissions);
+  const perms = effectivePermissions(roles.get(c.clerkUserId) ?? "EMPLOYEE", c.accessRole?.permissions, defaults);
   return perms.includes(`${module}.approve_team`) || perms.includes(`${module}.approve_all`);
 }
 
-/** Memoised Clerk org roles for the current organization (one API call per operation). */
+type RoleContext = { roles: Map<string, Role>; defaults: RoleDefaults };
+
+/** Memoised Clerk org roles and built-in role defaults for the current organization (one lookup per operation). */
 function roleLookup() {
-  let roles: Promise<Map<string, Role>> | null = null;
-  return async () => (roles ??= currentOrganizationId().then(clerkRolesByUser));
+  let ctx: Promise<RoleContext> | null = null;
+  return async () =>
+    (ctx ??= currentOrganizationId().then(async (id) => {
+      const [roles, defaults] = await Promise.all([clerkRolesByUser(id), organizationRoleDefaults(id)]);
+      return { roles, defaults };
+    }));
 }
 
 /**
  * The applicant's direct manager when they can decide `module` requests, else null (HR
  * queue). Deliberately one level only: no walking up the reporting line.
  */
-async function directApprover(managerId: string | null, applicantId: string, module: ApprovalModule, roles: () => Promise<Map<string, Role>>) {
+async function directApprover(managerId: string | null, applicantId: string, module: ApprovalModule, lookup: () => Promise<RoleContext>) {
   if (!managerId || managerId === applicantId) return null;
   const c = await db.employee.findUnique({ where: { id: managerId }, select: candidateSelect });
-  return c && canApproveFor(c, module, await roles()) ? c.id : null;
+  if (!c) return null;
+  const { roles, defaults } = await lookup();
+  return canApproveFor(c, module, roles, defaults) ? c.id : null;
 }
 
 /** Approver for a new request from `applicantId`. */
