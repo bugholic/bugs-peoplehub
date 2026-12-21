@@ -115,7 +115,7 @@ function NavGroup({ label, links, pathname }: { label: string; links: NavLink[];
 function UserMenu({ session }: { session: Session }) {
   const { signOut } = useClerk();
   const { isMobile } = useSidebar();
-  const roleLabel = session.accessRole?.name ?? ROLE_LABEL[session.role];
+  const roleLabel = session.designation ?? session.accessRole?.name ?? ROLE_LABEL[session.role];
   return (
     <SidebarMenu>
       <SidebarMenuItem>

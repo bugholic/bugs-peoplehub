@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { isAdmin, requirePermission, requireSession } from "@/lib/authz";
 import { PERMISSION_GROUPS, ROLE_PRESETS } from "@/lib/permissions";
 import type { Session } from "@/lib/session";
+import { todayIso } from "@/lib/dates";
 import { callRoute, describeError, type RouteCall, type RouteResult } from "./call-route";
 import type { OrgChoice } from "./session";
 
@@ -19,6 +20,8 @@ import * as shiftsRoute from "@/app/api/shifts/route";
 import * as shiftRoute from "@/app/api/shifts/[id]/route";
 import * as leaveTypesRoute from "@/app/api/leave/types/route";
 import * as leaveTypeRoute from "@/app/api/leave/types/[id]/route";
+import * as leaveBalancesRoute from "@/app/api/leave/balances/route";
+import * as leaveAdjustmentsRoute from "@/app/api/leave/adjustments/route";
 import * as holidaysRoute from "@/app/api/holidays/route";
 import * as holidayRoute from "@/app/api/holidays/[id]/route";
 import * as employeesRoute from "@/app/api/employees/route";
@@ -149,7 +152,20 @@ function refResolver() {
     return hit.id;
   }
 
-  return { ref, employee };
+  /** A leave type by id, code or name (case-insensitive). */
+  async function leaveType(value: string): Promise<string> {
+    const v = value.trim();
+    const types = await db.leaveType.findMany({ select: { id: true, name: true, code: true } });
+    const hit =
+      types.find((t) => t.id === v) ??
+      types.find((t) => t.code.toLowerCase() === v.toLowerCase()) ??
+      types.find((t) => t.name.toLowerCase() === v.toLowerCase());
+    if (hit) return hit.id;
+    const known = types.map((t) => `${t.name} (${t.code})`);
+    throw new ToolError(`No leave type named "${v}". ${known.length ? `Existing: ${known.join(", ")}.` : "There are none yet: create one with create_leave_type."}`);
+  }
+
+  return { ref, employee, leaveType };
 }
 
 // ---- Shared field schemas (plain types: the route handlers do the real validation) ----
@@ -234,6 +250,7 @@ const getCompanySetup = tool({
           locations: can("attendance.manage_locations"),
           shifts: can("attendance.manage_shifts"),
           leaveTypes: can("leave.manage_types"),
+          leaveBalances: can("leave.adjust_balances"),
           holidays: can("holidays.manage"),
           addEmployees: can("employees.create"),
           editEmployees: can("employees.edit"),
@@ -435,6 +452,48 @@ const updateLeaveType = tool({
   run: async ({ id, ...body }) => unwrap(await callRoute(leaveTypeRoute.PATCH, { method: "PATCH", path: `/api/leave/types/${id}`, body, params: { id } })),
 });
 
+const employeeArg = z.string().describe("The employee's email, employee code or id");
+const yearArg = z.number().int().min(2000).max(2100).optional().describe("Leave year (default: this year)");
+
+type Balance = { leaveTypeId: string; code: string; name: string; granted: number; used: number; pending: number; available: number };
+
+const getLeaveBalances = tool({
+  name: "get_leave_balances",
+  title: "Get leave balances",
+  description: "An employee's leave balances for a year, per leave type: granted (annual grant + carried forward), used, pending and available days.",
+  input: z.object({ employee: employeeArg, year: yearArg }),
+  annotations: { readOnlyHint: true },
+  run: async ({ employee, year }) => {
+    const employeeId = (await refResolver().employee(employee))!;
+    return unwrap(await callRoute(leaveBalancesRoute.GET, { path: "/api/leave/balances", query: { employeeId, year } }));
+  },
+});
+
+const adjustLeaveBalance = tool({
+  name: "adjust_leave_balance",
+  title: "Adjust leave balance",
+  description:
+    "Credit (positive days) or debit (negative days) an employee's leave balance for one leave type and year, in half-day steps, with a reason. " +
+    "It is recorded in their adjustment history and the employee is notified. Not idempotent: each call adds another adjustment, so don't retry a call that succeeded. " +
+    "You can't adjust your own balance, and the grant can't go below zero. Confirm the employee, type and number of days with the user first.",
+  input: z.object({
+    employee: employeeArg,
+    leaveType: z.string().describe("Leave type code (e.g. CL), name or id"),
+    days: z.number().describe("Signed days in half-day steps: 2 credits two days, -1.5 debits one and a half"),
+    reason: z.string().describe("Why, shown to the employee (3-500 characters)"),
+    year: yearArg,
+  }),
+  run: async ({ employee, leaveType, days, reason, year }) => {
+    const refs = refResolver();
+    const employeeId = (await refs.employee(employee))!;
+    const leaveTypeId = await refs.leaveType(leaveType);
+    const body = { employeeId, leaveTypeId, year: year ?? Number(todayIso().slice(0, 4)), days, reason };
+    const adjustment = unwrap(await callRoute(leaveAdjustmentsRoute.POST, { path: "/api/leave/adjustments", body }));
+    const balances = await callRoute<{ balances: Balance[] }>(leaveBalancesRoute.GET, { path: "/api/leave/balances", query: { employeeId, year: body.year } });
+    return { adjustment, balance: balances.ok ? (balances.data.balances.find((b) => b.leaveTypeId === leaveTypeId) ?? null) : null };
+  },
+});
+
 const addHolidays = tool({
   name: "add_holidays",
   title: "Add holidays",
@@ -620,6 +679,8 @@ export const MCP_TOOLS: McpTool[] = [
   deleteShift,
   createLeaveType,
   updateLeaveType,
+  getLeaveBalances,
+  adjustLeaveBalance,
   addHolidays,
   deleteHoliday,
   addEmployees,

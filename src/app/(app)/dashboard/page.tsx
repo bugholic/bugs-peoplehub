@@ -11,14 +11,23 @@ import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAc
 import { CalendarIcon, DownloadIcon } from "@/components/icons";
 import { ProfileCard, type MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
+import { MobileHome } from "./mobile-home";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 type MeShift = { name: string; startTime: string; endTime: string; minutes: number; endsAt: string };
-type Me = { session: { name: string; permissions: string[]; plan: { modules: string[] } }; employee: MeEmployee | null; shift: MeShift | null };
+type Me = {
+  session: { name: string; permissions: string[]; plan: { modules: string[] } };
+  employee: MeEmployee | null;
+  shift: MeShift | null;
+  organization?: { bannerUrl: string | null; timeZone: string };
+};
 type AttendanceDay = Omit<PunchLog, "remoteRequest"> & {
   status: string;
   remoteStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
 };
+type AttendanceSummary = { present: number; absent: number; leave: number; workedMinutes: number };
 type AttendanceToday = AttendanceDay | null;
+type LeaveBalance = { leaveTypeId: string; code: string; name: string; unlimited: boolean; granted: number; available: number };
 type DepartmentMember = { id: string; name: string; photoUrl: string | null; designation: string | null; status: "IN" | "OUT" | "NOT_IN"; since: string | null };
 type DepartmentStatus = { department: { id: string; name: string } | null; members: DepartmentMember[] };
 type ReportsStatus = { members: DepartmentMember[] };
@@ -49,9 +58,11 @@ const DAY_TONE = {
 type DashboardSnapshot = {
   me: Me;
   today: AttendanceToday;
+  summary: AttendanceSummary | null;
   department: DepartmentStatus | null;
   reports: ReportsStatus | null;
   holidays: Holiday[];
+  balances: LeaveBalance[] | null;
   pendingLeave: LeaveRequest[];
   pendingReg: Regularization[];
   pendingRemote: RemoteRequest[];
@@ -63,9 +74,11 @@ export default function DashboardPage() {
   const [snap] = useState(() => getSnapshot<DashboardSnapshot>(SNAPSHOT_KEY));
   const [me, setMe] = useState<Me | null>(snap?.me ?? null);
   const [today, setToday] = useState<AttendanceToday>(snap?.today ?? null);
+  const [summary, setSummary] = useState<AttendanceSummary | null>(snap?.summary ?? null);
   const [department, setDepartment] = useState<DepartmentStatus | null>(snap?.department ?? null);
   const [reports, setReports] = useState<ReportsStatus | null>(snap?.reports ?? null);
   const [holidays, setHolidays] = useState<Holiday[]>(snap?.holidays ?? []);
+  const [balances, setBalances] = useState<LeaveBalance[] | null>(snap?.balances ?? null);
   const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>(snap?.pendingLeave ?? []);
   const [pendingReg, setPendingReg] = useState<Regularization[]>(snap?.pendingReg ?? []);
   const [pendingRemote, setPendingRemote] = useState<RemoteRequest[]>(snap?.pendingRemote ?? []);
@@ -74,6 +87,7 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const calendar = useCalendarFeed();
+  const isMobile = useIsMobile();
 
   const load = useCallback(async () => {
     setError(null);
@@ -91,11 +105,14 @@ export default function DashboardPage() {
 
       // Only people with direct reports get this; reports never see their manager's status.
       const hasReports = (meRes.employee?.directReports ?? 0) > 0;
-      const [attendance, dept, reportsRes, hol, leaveReqs, regReqs, remoteReqs] = await Promise.all([
-        has("attendance") ? apiFetch<{ days: AttendanceDay[] }>(`/api/attendance?month=${month}`) : Promise.resolve({ days: [] }),
+      const [attendance, dept, reportsRes, hol, leaveBalances, leaveReqs, regReqs, remoteReqs] = await Promise.all([
+        has("attendance")
+          ? apiFetch<{ days: AttendanceDay[]; summary: AttendanceSummary }>(`/api/attendance?month=${month}`)
+          : Promise.resolve({ days: [], summary: null }),
         has("attendance") ? apiFetch<DepartmentStatus>("/api/attendance/department", { cache: "no-store" }) : Promise.resolve(null),
         has("attendance") && hasReports ? apiFetch<ReportsStatus>("/api/attendance/reports", { cache: "no-store" }) : Promise.resolve(null),
         has("leave") || has("attendance") ? apiFetch<{ items: Holiday[] }>(`/api/holidays?year=${year}`) : Promise.resolve({ items: [] }),
+        has("leave") ? apiFetch<{ balances: LeaveBalance[] }>(`/api/leave/balances?year=${year}`) : Promise.resolve(null),
         has("leave") && leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
         has("attendance") && regApprover ? apiFetch<{ items: Regularization[] }>("/api/attendance/regularizations?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
         has("attendance") && isHr ? apiFetch<{ items: RemoteRequest[] }>("/api/attendance/remote-requests?scope=all&status=PENDING") : Promise.resolve({ items: [] }),
@@ -104,9 +121,11 @@ export default function DashboardPage() {
       const next: DashboardSnapshot = {
         me: meRes,
         today: attendance.days.find((d) => d.date === todayIso()) ?? null,
+        summary: attendance.summary,
         department: dept,
         reports: reportsRes,
         holidays: hol.items.filter((h) => h.date >= todayIso()).slice(0, 5),
+        balances: leaveBalances?.balances ?? null,
         pendingLeave: leaveReqs.items,
         pendingReg: regReqs.items,
         // HR can't decide their own remote day, so keep it out of their queue.
@@ -114,9 +133,11 @@ export default function DashboardPage() {
       };
       setSnapshot(SNAPSHOT_KEY, next);
       setToday(next.today);
+      setSummary(next.summary);
       setDepartment(next.department);
       setReports(next.reports);
       setHolidays(next.holidays);
+      setBalances(next.balances);
       setPendingLeave(next.pendingLeave);
       setPendingReg(next.pendingReg);
       setPendingRemote(next.pendingRemote);
@@ -209,6 +230,27 @@ export default function DashboardPage() {
     } catch (err) {
       setError(errorMessage(err));
     }
+  }
+
+  if (isMobile) {
+    return (
+      <MobileHome
+        me={me}
+        today={today}
+        summary={summary}
+        department={department}
+        reports={reports}
+        holidays={holidays}
+        balances={balances}
+        calendar={calendar}
+        busy={busy}
+        notice={notice}
+        error={error}
+        onPunch={punch}
+        onShowCalendar={showCalendar}
+        has={has}
+      />
+    );
   }
 
   return (
@@ -376,6 +418,7 @@ function TodayCard({
   const workedSeconds = (today?.workedMinutes ?? 0) * 60 + openSeconds;
   const workdayMinutes = shift?.minutes ?? DEFAULT_WORKDAY_MINUTES;
   const pct = Math.min(1, workedSeconds / (workdayMinutes * 60));
+  const shiftComplete = workedSeconds >= workdayMinutes * 60;
   const R = 52;
   const C = 2 * Math.PI * R;
   const sessionCount = today?.sessions.length ?? 0;
@@ -433,7 +476,7 @@ function TodayCard({
                 size="lg"
                 disabled={busy === "check-in"}
                 onClick={() => onPunch("check-in")}
-                className="bg-marigold text-night hover:bg-marigold/90"
+                className="border border-primary/50 bg-primary/25 text-white shadow-sm hover:bg-primary/35 dark:bg-primary/25"
               >
                 <LogInIcon size={17} />
                 {busy === "check-in" ? "Locating…" : checkedOut ? "Check in again" : "Check in"}
@@ -444,7 +487,11 @@ function TodayCard({
                 variant="secondary"
                 disabled={busy === "check-out"}
                 onClick={() => onPunch("check-out")}
-                className="border-transparent bg-white text-night hover:bg-white/90 dark:bg-white dark:hover:bg-white/90"
+                className={
+                  shiftComplete
+                    ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-100 shadow-sm hover:bg-emerald-500/30 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30"
+                    : "border border-rose-400/40 bg-rose-500/20 text-rose-100 shadow-sm hover:bg-rose-500/30 dark:bg-rose-500/20 dark:hover:bg-rose-500/30"
+                }
               >
                 <LogOutIcon size={17} />
                 {busy === "check-out" ? "Locating…" : "Check out"}

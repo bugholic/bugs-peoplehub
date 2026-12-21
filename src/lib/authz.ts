@@ -37,7 +37,7 @@ export async function sessionForMember(
   orgRole: string | null | undefined,
   loadUser?: () => Promise<User | null>,
 ): Promise<Session | null> {
-  const linked = await db.employee.findFirst({ where: { clerkUserId: userId }, include: { accessRole: true } });
+  const linked = await db.employee.findFirst({ where: { clerkUserId: userId }, include: { accessRole: true, designation: { select: { name: true } } } });
   const employee = linked ?? (await provisionEmployee(userId, orgId, loadUser));
   if (!employee || employee.status !== "ACTIVE") return null;
 
@@ -58,6 +58,11 @@ export async function sessionForMember(
     employeeId: employee.id,
     role,
     name: `${employee.firstName} ${employee.lastName}`.trim(),
+    designation:
+      linked?.designation?.name ??
+      (employee.designationId
+        ? (await db.designation.findUnique({ where: { id: employee.designationId }, select: { name: true } }))?.name ?? null
+        : null),
     accessRole: role !== "ADMIN" && accessRole ? { id: accessRole.id, name: accessRole.name } : null,
     permissions,
     plan,
