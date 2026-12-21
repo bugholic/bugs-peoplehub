@@ -329,7 +329,8 @@ model AttendanceSession {
   checkIn           DateTime
   // null while the session is open
   checkOut          DateTime?
-  // OFFICE or REMOTE, decided at check-in; null for sessions backfilled from older logs
+  // OFFICE or REMOTE, set at check-in and overwritten at check-out from the check-out location
+  // (outside the geofence, or no location, makes it REMOTE); null for sessions backfilled from older logs
   workMode          WorkMode?
   officeLocationId  String?
   officeLocation    Location?     @relation(fields: [officeLocationId], references: [id], onDelete: SetNull)

@@ -345,7 +345,7 @@ components:
           properties:
             id: { type: string }
             status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
-        checkOutMode: { type: string, enum: [OFFICE, REMOTE], nullable: true, description: "Check-out responses only: mode from the check-out location; null when location was unavailable" }
+        checkOutMode: { type: string, enum: [OFFICE, REMOTE], nullable: true, description: "Check-out responses only: mode from the check-out location; null when location was unavailable (the server still treats the session as REMOTE)" }
         checkOutOffice:
           type: object
           nullable: true
@@ -1652,9 +1652,11 @@ paths:
       tags: [Attendance]
       summary: End the open work session
       description: >-
-        Checking out of a REMOTE session sends the day's remote work request to HR (admins), or adds the time to it.
-        A request HR already decided goes back to PENDING when more remote time is added. The response also reports
-        checkOutMode and checkOutOffice from the check-out location so the app can show where the check-out happened.
+        The check-out location decides the session's final mode: inside an office geofence it is OFFICE;
+        outside all of them (or without a location) it is REMOTE and sends the day's remote work request to
+        HR (admins), or adds the time to it. A request HR already decided
+        goes back to PENDING when more remote time is added. The response also reports checkOutMode and
+        checkOutOffice from the check-out location so the app can show where the check-out happened.
       requestBody:
         content:
           application/json:

@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { combineWorkMode, deriveDayStatus, effectiveDayMode, MAX_PUNCH_AGE_MS, resolvePunchTime, validateRegularization, workedMinutes } from "@/lib/attendance";
+import { combineWorkMode, deriveDayStatus, effectiveDayMode, MAX_PUNCH_AGE_MS, resolveEndedSessionMode, resolvePunchTime, validateRegularization, workedMinutes } from "@/lib/attendance";
 import { ApiError } from "@/lib/errors";
 
 describe("combineWorkMode", () => {
   it("uses the session's mode", () => {
     expect(combineWorkMode("REMOTE")).toBe("REMOTE");
     expect(combineWorkMode("OFFICE")).toBe("OFFICE");
+  });
+});
+
+describe("resolveEndedSessionMode", () => {
+  it("is REMOTE when the check-out fix is outside every office geofence", () => {
+    expect(resolveEndedSessionMode(false)).toBe("REMOTE");
+  });
+
+  it("is OFFICE when the check-out fix is inside an office geofence", () => {
+    expect(resolveEndedSessionMode(true)).toBe("OFFICE");
   });
 });
 
