@@ -209,7 +209,7 @@ components:
         leaveType: { $ref: "#/components/schemas/Lookup" }
         year: { type: integer }
         days: { type: number, description: "Signed change to the year's grant" }
-        kind: { type: string, enum: [MANUAL, QUOTA_CHANGE] }
+        kind: { type: string, enum: [MANUAL, QUOTA_CHANGE, CYCLE_CHANGE], description: "CYCLE_CHANGE = joining-year grant re-prorated when the organization's year cycle changed" }
         reason: { type: string }
         createdBy:
           type: object
@@ -425,7 +425,18 @@ components:
         name: { type: string }
         timeZone: { type: string, example: "Asia/Kolkata" }
         weekOff: { type: string, example: "0,6", description: "Week-off pattern: comma-separated tokens, \"D\" = weekday D off every week (0 = Sunday ... 6 = Saturday), \"D#n\" = only the n-th D of the month (n 1-5). E.g. \"0,6\" = Sat + Sun, \"0,6#2,6#4\" = Sundays + 2nd and 4th Saturday, \"5,6\" = Fri + Sat, \"\" = none. Stored canonical (sorted, deduplicated); at least one weekday must stay working." }
+        calendarEnabled: { type: boolean }
+        yearStartMonth: { type: integer, minimum: 1, maximum: 12, example: 4, description: "First month (1-12) of the company year cycle. 1 = January-December (default), 4 = April-March. Leave balances, joining-year proration, carry-forward and holiday lists follow it; every leave/holiday `year` is the cycle year, i.e. the calendar year the cycle starts in (with 4, year 2026 = 2026-04-01..2027-03-31)." }
         bannerUrl: { type: string, nullable: true }
+    YearCycle:
+      type: object
+      description: One cycle of the organization's year (see OrganizationSettings.yearStartMonth).
+      properties:
+        startMonth: { type: integer, minimum: 1, maximum: 12, example: 4 }
+        label: { type: string, example: "2026–27", description: "\"2026\" for a January start, \"2026–27\" otherwise" }
+        from: { type: string, format: date, example: "2026-04-01" }
+        to: { type: string, format: date, example: "2027-03-31" }
+        current: { type: integer, example: 2026, description: "The cycle year today falls in" }
     EmailSettings:
       type: object
       description: The organization's own outgoing email sender. Credentials (App Password, SMTP password, API key) are stored encrypted and never returned.
@@ -729,6 +740,16 @@ paths:
                     properties:
                       bannerUrl: { type: string, nullable: true }
                       timeZone: { type: string }
+                      yearStartMonth: { type: integer, minimum: 1, maximum: 12 }
+                  yearCycle:
+                    type: object
+                    description: The cycle today falls in. Use it as the default leave/holiday year and to label years.
+                    properties:
+                      startMonth: { type: integer, minimum: 1, maximum: 12 }
+                      year: { type: integer, example: 2026 }
+                      label: { type: string, example: "2026–27" }
+                      from: { type: string, format: date }
+                      to: { type: string, format: date }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /api/organization:
@@ -743,8 +764,12 @@ paths:
               schema: { $ref: "#/components/schemas/OrganizationSettings" }
     patch:
       tags: [Auth]
-      summary: Set the organization time zone (org.structure)
-      description: Decides the calendar day for punches, shifts and leave and the zone times are shown in. Locations can override it.
+      summary: Change organization settings (org.structure)
+      description: >-
+        timeZone decides the calendar day for punches, shifts and leave and the zone times are shown in (locations can override it and weekOff).
+        Changing yearStartMonth re-keys every leave balance to the new cycles in one transaction: used days are recounted from approved leave
+        (each request in the cycle its first day falls in) and joining-year grants are re-prorated, logged as CYCLE_CHANGE adjustments.
+        The response then includes cycleChange; if the re-keying fails the previous cycle is restored and the error returned.
       requestBody:
         required: true
         content:
@@ -756,12 +781,25 @@ paths:
               properties:
                 timeZone: { type: string, example: "Asia/Kolkata", description: "IANA zone" }
                 weekOff: { type: string, example: "0,6#2,6#4", description: "Week-off pattern: comma-separated tokens, \"D\" = weekday D off every week (0 = Sunday ... 6 = Saturday), \"D#n\" = only the n-th D of the month (n 1-5). E.g. \"0,6\" = Sat + Sun, \"0,6#2,6#4\" = Sundays + 2nd and 4th Saturday, \"5,6\" = Fri + Sat, \"\" = none. Stored canonical (sorted, deduplicated); at least one weekday must stay working." }
+                calendarEnabled: { type: boolean, description: "Whether employees may show their Google Calendar on the home screen" }
+                yearStartMonth: { type: integer, minimum: 1, maximum: 12, example: 4, description: "First month (1-12) of the company year cycle. 1 = January-December (default), 4 = April-March. Leave balances, joining-year proration, carry-forward and holiday lists follow it; every leave/holiday `year` is the cycle year, i.e. the calendar year the cycle starts in (with 4, year 2026 = 2026-04-01..2027-03-31)." }
       responses:
         "200":
           description: OK
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/OrganizationSettings" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OrganizationSettings"
+                  - type: object
+                    properties:
+                      cycleChange:
+                        type: object
+                        description: Present only when yearStartMonth changed.
+                        properties:
+                          rowsUpdated: { type: integer }
+                          rowsCreated: { type: integer }
+                          grantChanges: { type: integer, description: "CYCLE_CHANGE adjustments written" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
@@ -1075,7 +1113,7 @@ paths:
       summary: An employee's leave balance adjustment history (defaults to self)
       parameters:
         - { name: employeeId, in: query, schema: { type: string } }
-        - { name: year, in: query, schema: { type: integer } }
+        - { name: year, in: query, description: "Cycle year (see OrganizationSettings.yearStartMonth)", schema: { type: integer } }
       responses:
         "200":
           description: OK, newest first (max 200)
@@ -1144,13 +1182,14 @@ paths:
   /api/leave/balances:
     get:
       tags: [Leave]
-      summary: Leave balances per type for an employee and year (defaults to self, current year)
+      summary: Leave balances per type for an employee and cycle year (defaults to self, current cycle)
       parameters:
         - in: query
           name: employeeId
           schema: { type: string }
         - in: query
           name: year
+          description: Cycle year (see OrganizationSettings.yearStartMonth). Default = the cycle today falls in.
           schema: { type: integer }
       responses:
         "200":
@@ -1162,6 +1201,7 @@ paths:
                 properties:
                   employeeId: { type: string }
                   year: { type: integer }
+                  cycle: { $ref: "#/components/schemas/YearCycle" }
                   balances:
                     type: array
                     items: { $ref: "#/components/schemas/LeaveBalance" }
@@ -1180,6 +1220,7 @@ paths:
           schema: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
         - in: query
           name: year
+          description: Cycle year (see OrganizationSettings.yearStartMonth); requests whose first day falls in that cycle.
           schema: { type: integer }
       responses:
         "200":
@@ -1422,17 +1463,26 @@ paths:
   /api/holidays:
     get:
       tags: [Leave]
-      summary: List holidays for a year
+      summary: List holidays for a cycle year
       parameters:
         - in: query
           name: year
-          required: true
+          description: Cycle year (see OrganizationSettings.yearStartMonth). Default = the cycle today falls in.
           schema: { type: integer }
         - in: query
           name: locationId
           schema: { type: string }
       responses:
-        "200": { description: OK }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: { type: integer }
+                  cycle: { $ref: "#/components/schemas/YearCycle" }
+                  items: { type: array, items: { type: object } }
     post:
       tags: [Leave]
       summary: Add a holiday (admin only)

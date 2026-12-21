@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { isAdmin, requirePermission, requireSession } from "@/lib/authz";
 import { PERMISSION_GROUPS, ROLE_PRESETS } from "@/lib/permissions";
 import type { Session } from "@/lib/session";
-import { todayIso } from "@/lib/dates";
+import { currentCycleYear } from "@/lib/timezone";
 import { callRoute, describeError, type RouteCall, type RouteResult } from "./call-route";
 import type { OrgChoice } from "./session";
 
@@ -198,14 +198,14 @@ const getCompanySetup = tool({
   name: "get_company_setup",
   title: "Get company setup",
   description:
-    "Start here. Returns the organization's current setup (settings, departments, designations, locations, shifts, leave types, this year's holidays, roles, employee count) with ids, who you are and what you may change, and a checklist of what is still missing.",
+    "Start here. Returns the organization's current setup (settings incl. its year cycle, departments, designations, locations, shifts, leave types, this year's holidays, roles, employee count) with ids, who you are and what you may change, and a checklist of what is still missing. " +
+    "Leave and holiday `year` values everywhere are cycle years: the year the organization's cycle starts in (yearCycle), e.g. with an April start 2026 = 1 Apr 2026 - 31 Mar 2027.",
   input: z.object({}),
   annotations: { readOnlyHint: true },
   run: async (_args, { session, organization, organizations }) => {
-    const year = new Date().getUTCFullYear();
     const get = <T>(handler: Parameters<typeof callRoute>[0], call: RouteCall) => callRoute<T>(handler, call).then(unwrap);
     const [settings, refs, locations, leaveTypes, holidays, employees] = await Promise.all([
-      get<{ name: string; timeZone: string; weekOff: string }>(organizationRoute.GET, { path: "/api/organization" }),
+      get<{ name: string; timeZone: string; weekOff: string; yearStartMonth: number }>(organizationRoute.GET, { path: "/api/organization" }),
       get<{
         departments: { id: string; name: string }[];
         designations: { id: string; name: string }[];
@@ -216,10 +216,12 @@ const getCompanySetup = tool({
       get<{ items: { id: string; name: string; code: string; annualQuota: unknown; paid: boolean; active: boolean }[] }>(leaveTypesRoute.GET, {
         path: "/api/leave/types",
       }),
-      get<{ items: { id: string; date: string; name: string; location: { name: string } | null }[] }>(holidaysRoute.GET, {
-        path: "/api/holidays",
-        query: { year },
-      }),
+      // No year: the route defaults to the current cycle and says which one it is.
+      get<{
+        year: number;
+        cycle: { startMonth: number; label: string; from: string; to: string };
+        items: { id: string; date: string; name: string; location: { name: string } | null }[];
+      }>(holidaysRoute.GET, { path: "/api/holidays" }),
       get<{ total: number }>(employeesRoute.GET, { path: "/api/employees", query: { pageSize: 1 } }),
     ]);
     const roles = isAdmin(session)
@@ -237,7 +239,7 @@ const getCompanySetup = tool({
     else if (!refs.shifts.some((s) => s.isDefault)) missing.push("No default shift: mark one with update_shift { isDefault: true }.");
     if (!refs.departments.length) missing.push("No departments: add_departments.");
     if (!refs.designations.length) missing.push("No designations (job titles): add_designations.");
-    if (!holidays.items.length) missing.push(`No holidays for ${year}: add_holidays.`);
+    if (!holidays.items.length) missing.push(`No holidays for ${holidays.cycle.label} (${holidays.cycle.from} to ${holidays.cycle.to}): add_holidays.`);
     if (employees.total <= 1) missing.push("Only you are in the directory: add_employees.");
 
     return {
@@ -259,13 +261,15 @@ const getCompanySetup = tool({
         },
       },
       organization: { ...organization, settings },
+      // The year cycle leave balances and holiday lists follow; `year` arguments of other tools are this kind of year.
+      yearCycle: { startMonth: holidays.cycle.startMonth, currentYear: holidays.year, label: holidays.cycle.label, from: holidays.cycle.from, to: holidays.cycle.to },
       otherOrganizations: organizations.filter((o) => o.id !== organization.id).map((o) => o.name),
       departments: refs.departments,
       designations: refs.designations,
       locations: locations.items,
       shifts: refs.shifts,
       leaveTypes: leaveTypes.items,
-      holidays: { year, items: holidays.items.map((h) => ({ id: h.id, date: h.date, name: h.name, location: h.location?.name ?? "All locations" })) },
+      holidays: { year: holidays.year, label: holidays.cycle.label, items: holidays.items.map((h) => ({ id: h.id, date: h.date, name: h.name, location: h.location?.name ?? "All locations" })) },
       employeeCount: employees.total,
       ...(roles ? { roles } : {}),
       stillToDo: missing,
@@ -299,10 +303,10 @@ const listEmployees = tool({
 const listHolidays = tool({
   name: "list_holidays",
   title: "List holidays",
-  description: "Holidays for a year (default: this year), with ids.",
-  input: z.object({ year: z.number().int().min(2000).max(2100).optional() }),
+  description: "Holidays in one year of the organization's year cycle (default: the current one), with ids. The result says which dates the year covers.",
+  input: z.object({ year: z.number().int().min(2000).max(2100).optional().describe("Cycle year: the year the cycle starts in (see yearCycle in get_company_setup)") }),
   annotations: { readOnlyHint: true },
-  run: async ({ year }) => unwrap(await callRoute(holidaysRoute.GET, { path: "/api/holidays", query: { year: year ?? new Date().getUTCFullYear() } })),
+  run: async ({ year }) => unwrap(await callRoute(holidaysRoute.GET, { path: "/api/holidays", query: { year } })),
 });
 
 const listPermissions = tool({
@@ -321,8 +325,14 @@ const updateOrganizationSettings = tool({
   name: "update_organization_settings",
   title: "Update organization settings",
   description:
-    "Set the organization's time zone and/or weekly-off pattern (locations can override both), and/or whether employees may show their Google Calendar on the home screen (calendarEnabled).",
-  input: z.object({ timeZone: timeZone.optional(), weekOff: weekOff.optional(), calendarEnabled: z.boolean().optional() }),
+    "Set the organization's time zone and/or weekly-off pattern (locations can override both), whether employees may show their Google Calendar on the home screen (calendarEnabled), " +
+    "and/or its year cycle (yearStartMonth: 1 = January-December, 4 = April-March). Changing the year cycle moves every leave balance onto the new cycle and recalculates joining-year grants: confirm with the user first.",
+  input: z.object({
+    timeZone: timeZone.optional(),
+    weekOff: weekOff.optional(),
+    calendarEnabled: z.boolean().optional(),
+    yearStartMonth: z.number().int().min(1).max(12).optional().describe("First month of the company's year: 1 = January-December, 4 = April-March"),
+  }),
   annotations: { idempotentHint: true },
   run: async (body) => unwrap(await callRoute(organizationRoute.PATCH, { method: "PATCH", path: "/api/organization", body })),
 });
@@ -453,7 +463,13 @@ const updateLeaveType = tool({
 });
 
 const employeeArg = z.string().describe("The employee's email, employee code or id");
-const yearArg = z.number().int().min(2000).max(2100).optional().describe("Leave year (default: this year)");
+const yearArg = z
+  .number()
+  .int()
+  .min(2000)
+  .max(2100)
+  .optional()
+  .describe("Cycle year: the year the organization's year cycle starts in (yearCycle in get_company_setup; with an April start, 2026 = Apr 2026 - Mar 2027). Default: the current one");
 
 type Balance = { leaveTypeId: string; code: string; name: string; granted: number; used: number; pending: number; available: number };
 
@@ -487,7 +503,7 @@ const adjustLeaveBalance = tool({
     const refs = refResolver();
     const employeeId = (await refs.employee(employee))!;
     const leaveTypeId = await refs.leaveType(leaveType);
-    const body = { employeeId, leaveTypeId, year: year ?? Number(todayIso().slice(0, 4)), days, reason };
+    const body = { employeeId, leaveTypeId, year: year ?? (await currentCycleYear()), days, reason };
     const adjustment = unwrap(await callRoute(leaveAdjustmentsRoute.POST, { path: "/api/leave/adjustments", body }));
     const balances = await callRoute<{ balances: Balance[] }>(leaveBalancesRoute.GET, { path: "/api/leave/balances", query: { employeeId, year: body.year } });
     return { adjustment, balance: balances.ok ? (balances.data.balances.find((b) => b.leaveTypeId === leaveTypeId) ?? null) : null };

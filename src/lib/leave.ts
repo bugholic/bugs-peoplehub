@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { resolveApprover } from "./approvals";
-import { employeeTimeZone, locationWeekOff } from "./timezone";
+import { currentCycleYear, employeeTimeZone, locationWeekOff, organizationYearStart } from "./timezone";
 import { badRequest, conflict, notFound, forbidden } from "./errors";
 import { eachDay, isWeekend, parseIsoDate, toIsoDate, todayIso } from "./dates";
+import { DEFAULT_YEAR_START_MONTH, cycleBounds, cycleLabel, cycleName, cycleYearOf, monthsLeftInCycle } from "./year-cycle";
 
 export type DayPart = "FULL" | "FIRST_HALF" | "SECOND_HALF";
 
@@ -99,16 +100,16 @@ export function assertSufficientBalance(b: BalanceLike, requested: number) {
 }
 
 /**
- * Days of a leave type granted for `year`. In the join year the quota is prorated by
- * whole months remaining (a join on or before the 15th counts that month), rounded
- * to the nearest half day; before the join year nothing is granted.
+ * Days of a leave type granted for cycle `year` (src/lib/year-cycle.ts; `startMonth` 1 = calendar
+ * year). In the cycle the employee joined in, the quota is prorated by whole months left in that
+ * cycle (a join on or before the 15th counts that month), rounded to the nearest half day; before
+ * the join cycle nothing is granted.
  */
-export function grantForYear(annualQuota: number, year: number, joinDate: Date): number {
-  const joinYear = joinDate.getUTCFullYear();
+export function grantForYear(annualQuota: number, year: number, joinDate: Date, startMonth: number = DEFAULT_YEAR_START_MONTH): number {
+  const joinYear = cycleYearOf(joinDate, startMonth);
   if (year < joinYear) return 0;
   if (year > joinYear) return annualQuota;
-  const monthsLeft = 12 - joinDate.getUTCMonth() - (joinDate.getUTCDate() > 15 ? 1 : 0);
-  return Math.round(((annualQuota * monthsLeft) / 12) * 2) / 2;
+  return Math.round(((annualQuota * monthsLeftInCycle(joinDate, startMonth)) / 12) * 2) / 2;
 }
 
 export type YearBalance = { year: number; granted: number; used: number };
@@ -141,29 +142,37 @@ export async function holidaySet(locationId: string | null, from: Date, to: Date
   return new Set(rows.map((r) => toIsoDate(r.date)));
 }
 
-const currentYear = () => Number(todayIso().slice(0, 4));
-
-/**
- * Creates any missing LeaveBalance rows for the employee, for every active leave type,
- * up to `year`. Each type starts at its own first row for this employee; a type with
- * none (a new employee, or a leave type added later) starts at this year (or the join
- * year, if later), so adding a type never grants it retroactively. Gaps between the
- * start and `year` (e.g. a year nobody opened the app) are filled with that year's grant.
- * Idempotent and race-safe (skipDuplicates on the unique key), so new employees, new
- * leave types and a new calendar year all get balances on first use without a cron.
- * Never creates rows more than one year ahead.
- */
 /** Holidays and the week-off pattern at a location, as [holidays, weekOff] for countLeaveDays / workingDates. */
 export async function offDays(locationId: string | null, from: Date, to: Date): Promise<[Set<string>, string]> {
   return Promise.all([holidaySet(locationId, from, to), locationWeekOff(locationId)]);
 }
 
+/** A leave request belongs to the cycle its first day falls in. */
+const requestYear = (fromDate: Date, startMonth: number) => cycleYearOf(fromDate, startMonth);
+
+function assertSameCycle(from: Date, to: Date, startMonth: number) {
+  if (cycleYearOf(from, startMonth) !== cycleYearOf(to, startMonth)) {
+    const msg = startMonth === 1 ? "two calendar years" : `two leave years (${cycleName(startMonth)})`;
+    throw badRequest(`A leave request can't span ${msg}; split it into two requests`, "CROSS_YEAR");
+  }
+}
+
+/**
+ * Creates any missing LeaveBalance rows for the employee, for every active leave type,
+ * up to cycle `year` (src/lib/year-cycle.ts). Each type starts at its own first row for this
+ * employee; a type with none (a new employee, or a leave type added later) starts at this
+ * cycle (or the join cycle, if later), so adding a type never grants it retroactively. Gaps
+ * between the start and `year` (e.g. a year nobody opened the app) are filled with that
+ * cycle's grant. Idempotent and race-safe (skipDuplicates on the unique key), so new
+ * employees, new leave types and a new cycle all get balances on first use without a cron.
+ * Never creates rows more than one cycle ahead.
+ */
 export async function ensureBalances(employeeId: string, year: number) {
-  const thisYear = currentYear();
+  const [startMonth, thisYear] = await Promise.all([organizationYearStart(), currentCycleYear()]);
   if (year > thisYear + 1) return;
   const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { joinDate: true } });
   if (!employee) return;
-  const joinYear = employee.joinDate.getUTCFullYear();
+  const joinYear = cycleYearOf(employee.joinDate, startMonth);
   const [types, existing] = await Promise.all([
     db.leaveType.findMany({ where: { active: true }, select: { id: true, annualQuota: true } }),
     db.leaveBalance.findMany({ where: { employeeId, year: { lte: year } }, select: { leaveTypeId: true, year: true } }),
@@ -176,7 +185,7 @@ export async function ensureBalances(employeeId: string, year: number) {
     const start = Math.max(joinYear, years.length ? Math.min(...years) : Math.min(year, thisYear));
     for (let y = start; y <= year; y++) {
       if (have.has(`${t.id}:${y}`)) continue;
-      data.push({ employeeId, leaveTypeId: t.id, year: y, granted: grantForYear(num(t.annualQuota), y, employee.joinDate), used: 0 });
+      data.push({ employeeId, leaveTypeId: t.id, year: y, granted: grantForYear(num(t.annualQuota), y, employee.joinDate, startMonth), used: 0 });
     }
   }
   if (data.length) await db.leaveBalance.createMany({ data, skipDuplicates: true });
@@ -199,9 +208,9 @@ function entitlement(
   return { annualGrant: row?.granted ?? 0, carried, used: row?.used ?? 0 };
 }
 
-/** Balances per leave type for a year (including carried-forward days), with pending days reserved. */
+/** Balances per leave type for a cycle year (including carried-forward days), with pending days reserved. */
 export async function getBalances(employeeId: string, year: number) {
-  await ensureBalances(employeeId, year);
+  const [startMonth] = await Promise.all([organizationYearStart(), ensureBalances(employeeId, year)]);
   const [types, balances, pending] = await Promise.all([
     db.leaveType.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
     db.leaveBalance.findMany({ where: { employeeId, year: { lte: year } } }),
@@ -210,7 +219,7 @@ export async function getBalances(employeeId: string, year: number) {
       where: {
         employeeId,
         status: "PENDING",
-        fromDate: { gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 11, 31)) },
+        fromDate: cycleBounds(year, startMonth),
       },
       _sum: { days: true },
     }),
@@ -250,9 +259,8 @@ export type ApplyInput = {
 export async function applyLeave(employeeId: string, input: ApplyInput) {
   const from = parseIsoDate(input.fromDate);
   const to = parseIsoDate(input.toDate);
-  if (from.getUTCFullYear() !== to.getUTCFullYear()) {
-    throw badRequest("A leave request can't span two calendar years; split it into two requests", "CROSS_YEAR");
-  }
+  const startMonth = await organizationYearStart();
+  assertSameCycle(from, to, startMonth);
   const [employee, type] = await Promise.all([
     db.employee.findUnique({ where: { id: employeeId } }),
     db.leaveType.findUnique({ where: { id: input.leaveTypeId } }),
@@ -276,7 +284,7 @@ export async function applyLeave(employeeId: string, input: ApplyInput) {
   });
   if (overlap) throw conflict("You already have leave booked on some of these dates", "OVERLAP");
 
-  const balance = (await getBalances(employeeId, from.getUTCFullYear())).find((b) => b.leaveTypeId === type.id)!;
+  const balance = (await getBalances(employeeId, requestYear(from, startMonth))).find((b) => b.leaveTypeId === type.id)!;
   // Unpaid leave (Loss of Pay) isn't limited by a balance.
   if (type.paid) assertSufficientBalance(balance, days);
 
@@ -296,14 +304,14 @@ export async function applyLeave(employeeId: string, input: ApplyInput) {
 
 export type CombinedApplyInput = { fromDate: string; toDate: string; reason: string; parts: LeavePart[] };
 
+/** Range checks, then the active applicant and the cycle `year` the request belongs to. */
 async function assertApplicable(employeeId: string, from: Date, to: Date) {
-  if (from.getUTCFullYear() !== to.getUTCFullYear()) {
-    throw badRequest("A leave request can't span two calendar years; split it into two requests", "CROSS_YEAR");
-  }
+  const startMonth = await organizationYearStart();
+  assertSameCycle(from, to, startMonth);
   if (to < from) throw badRequest("End date is before start date", "INVALID_RANGE");
   const employee = await db.employee.findUnique({ where: { id: employeeId } });
   if (!employee || employee.status !== "ACTIVE") throw notFound("Employee");
-  return employee;
+  return { employee, year: requestYear(from, startMonth) };
 }
 
 /**
@@ -313,9 +321,9 @@ async function assertApplicable(employeeId: string, from: Date, to: Date) {
 export async function previewLeave(employeeId: string, input: Omit<ApplyInput, "reason">) {
   const from = parseIsoDate(input.fromDate);
   const to = parseIsoDate(input.toDate);
-  const employee = await assertApplicable(employeeId, from, to);
+  const { employee, year } = await assertApplicable(employeeId, from, to);
   const days = countLeaveDays(from, to, input.dayPart, ...(await offDays(employee.locationId, from, to)));
-  const balances = await getBalances(employeeId, from.getUTCFullYear());
+  const balances = await getBalances(employeeId, year);
   const primary = balances.find((b) => b.leaveTypeId === input.leaveTypeId);
   if (!primary) throw notFound("Leave type");
   const covered = !primary.paid || days <= primary.available;
@@ -337,7 +345,7 @@ export async function previewLeave(employeeId: string, input: Omit<ApplyInput, "
 export async function applyCombinedLeave(employeeId: string, input: CombinedApplyInput) {
   const from = parseIsoDate(input.fromDate);
   const to = parseIsoDate(input.toDate);
-  const employee = await assertApplicable(employeeId, from, to);
+  const { employee, year } = await assertApplicable(employeeId, from, to);
   const types = await db.leaveType.findMany({ where: { id: { in: input.parts.map((p) => p.leaveTypeId) }, active: true } });
   for (const p of input.parts) if (!types.some((t) => t.id === p.leaveTypeId)) throw notFound("Leave type");
 
@@ -350,7 +358,7 @@ export async function applyCombinedLeave(employeeId: string, input: CombinedAppl
   });
   if (overlap) throw conflict("You already have leave booked on some of these dates", "OVERLAP");
 
-  const balances = await getBalances(employeeId, from.getUTCFullYear());
+  const balances = await getBalances(employeeId, year);
   for (const seg of segments) {
     const type = types.find((t) => t.id === seg.leaveTypeId)!;
     if (!type.paid) continue;
@@ -393,15 +401,16 @@ export async function requestGroupIds(requestId: string): Promise<string[]> {
 /** Approve: deduct balance atomically. Re-checks balance in case it changed. Combined leave is approved as a whole. */
 export async function approveLeave(requestId: string, deciderId: string, note?: string) {
   const ids = await requestGroupIds(requestId);
+  const startMonth = await organizationYearStart();
   const pre = await db.leaveRequest.findUnique({ where: { id: requestId }, select: { employeeId: true, fromDate: true } });
-  if (pre) await ensureBalances(pre.employeeId, pre.fromDate.getUTCFullYear());
+  if (pre) await ensureBalances(pre.employeeId, requestYear(pre.fromDate, startMonth));
   return db.$transaction(async (tx) => {
     const parts = await tx.leaveRequest.findMany({ where: { id: { in: ids } }, include: { leaveType: true } });
     const self = parts.find((p) => p.id === requestId);
     if (!self) throw notFound("Leave request");
     if (self.status !== "PENDING") throw conflict(`Request is already ${self.status.toLowerCase()}`, "NOT_PENDING");
     const decidedAt = new Date();
-    for (const r of parts.filter((p) => p.status === "PENDING")) await approveOne(tx, r, deciderId, note, decidedAt);
+    for (const r of parts.filter((p) => p.status === "PENDING")) await approveOne(tx, r, deciderId, note, decidedAt, startMonth);
     return tx.leaveRequest.findUniqueOrThrow({ where: { id: requestId } });
   }, { timeout: 15_000 }); // a combined leave approves several parts
 }
@@ -409,8 +418,8 @@ export async function approveLeave(requestId: string, deciderId: string, note?: 
 type Tx = Omit<typeof db, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
 type RequestWithType = Prisma.LeaveRequestGetPayload<{ include: { leaveType: true } }>;
 
-async function approveOne(tx: Tx, r: RequestWithType, deciderId: string, note: string | undefined, decidedAt: Date) {
-  const year = r.fromDate.getUTCFullYear();
+async function approveOne(tx: Tx, r: RequestWithType, deciderId: string, note: string | undefined, decidedAt: Date, startMonth: number) {
+  const year = requestYear(r.fromDate, startMonth);
   // Unpaid leave (Loss of Pay) isn't limited by a balance; paid leave re-checks it, carry-forward included.
   if (r.leaveType.paid) {
     const rows = await tx.leaveBalance.findMany({
@@ -445,7 +454,8 @@ export async function rejectLeave(requestId: string, deciderId: string, note?: s
 /** Applicant cancels. Approved leave can only be cancelled before it starts; balance is restored. */
 export async function cancelLeave(requestId: string, employeeId: string) {
   const ids = await requestGroupIds(requestId);
-  const today = todayIso(new Date(), await employeeTimeZone(employeeId));
+  const [tz, startMonth] = await Promise.all([employeeTimeZone(employeeId), organizationYearStart()]);
+  const today = todayIso(new Date(), tz);
   return db.$transaction(async (tx) => {
     const parts = await tx.leaveRequest.findMany({ where: { id: { in: ids } }, orderBy: { fromDate: "asc" } });
     const self = parts.find((p) => p.id === requestId);
@@ -462,7 +472,7 @@ export async function cancelLeave(requestId: string, employeeId: string) {
       if (r.status === "APPROVED") {
         await tx.leaveBalance.update({
           where: {
-            employeeId_leaveTypeId_year: { employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, year: r.fromDate.getUTCFullYear() },
+            employeeId_leaveTypeId_year: { employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, year: requestYear(r.fromDate, startMonth) },
           },
           data: { used: { decrement: r.days } },
         });
@@ -496,7 +506,8 @@ export async function shortenLeave(requestId: string, returnOn: string, note?: s
   if (!head) throw notFound("Leave request");
   if (head.status !== "APPROVED") throw conflict("Only approved leave can be shortened; cancel a pending request instead", "NOT_APPROVED");
   const cut = parseIsoDate(returnOn);
-  const today = todayIso(new Date(), await employeeTimeZone(head.employeeId));
+  const [tz, startMonth] = await Promise.all([employeeTimeZone(head.employeeId), organizationYearStart()]);
+  const today = todayIso(new Date(), tz);
   if (returnOn < today) throw badRequest("The first day back can't be in the past", "PAST_DATE");
 
   const parts = await db.leaveRequest.findMany({ where: { id: { in: ids } }, orderBy: { fromDate: "asc" } });
@@ -528,7 +539,7 @@ export async function shortenLeave(requestId: string, returnOn: string, note?: s
         }
         freed += released;
         await tx.leaveBalance.update({
-          where: { employeeId_leaveTypeId_year: { employeeId: p.employeeId, leaveTypeId: p.leaveTypeId, year: p.fromDate.getUTCFullYear() } },
+          where: { employeeId_leaveTypeId_year: { employeeId: p.employeeId, leaveTypeId: p.leaveTypeId, year: requestYear(p.fromDate, startMonth) } },
           data: { used: { decrement: released } },
         });
       }
@@ -595,7 +606,7 @@ export type AdjustInput = { employeeId: string; leaveTypeId: string; year: numbe
  */
 export async function adjustBalance(input: AdjustInput, actorId: string) {
   if (input.days === 0) throw badRequest("An adjustment can't be zero days", "ZERO_ADJUSTMENT");
-  if (input.year > currentYear() + 1) throw badRequest("Balances can only be adjusted up to next year", "YEAR_TOO_FAR");
+  if (input.year > (await currentCycleYear()) + 1) throw badRequest("Balances can only be adjusted up to next year", "YEAR_TOO_FAR");
   const [employee, type] = await Promise.all([
     db.employee.findUnique({ where: { id: input.employeeId }, select: { id: true } }),
     db.leaveType.findUnique({ where: { id: input.leaveTypeId }, select: { id: true, name: true } }),
@@ -641,6 +652,7 @@ export type LeaveTypeUpdate = Partial<{
  * logged as a QUOTA_CHANGE adjustment. Past years are left as they were.
  */
 export async function updateLeaveType(id: string, data: LeaveTypeUpdate, actorId: string) {
+  const [startMonth, thisYear] = await Promise.all([organizationYearStart(), currentCycleYear()]);
   return db.$transaction(async (tx) => {
     const before = await tx.leaveType.findUnique({ where: { id } });
     if (!before) throw notFound("Leave type");
@@ -650,11 +662,12 @@ export async function updateLeaveType(id: string, data: LeaveTypeUpdate, actorId
     if (oldQuota === newQuota) return { type, balancesUpdated: 0 };
 
     const rows = await tx.leaveBalance.findMany({
-      where: { leaveTypeId: id, year: { gte: currentYear() } },
+      where: { leaveTypeId: id, year: { gte: thisYear } },
       select: { id: true, employeeId: true, year: true, employee: { select: { joinDate: true } } },
     });
+    const grant = (quota: number, r: (typeof rows)[number]) => grantForYear(quota, r.year, r.employee.joinDate, startMonth);
     const changes = rows
-      .map((r) => ({ r, delta: round1(grantForYear(newQuota, r.year, r.employee.joinDate) - grantForYear(oldQuota, r.year, r.employee.joinDate)) }))
+      .map((r) => ({ r, delta: round1(grant(newQuota, r) - grant(oldQuota, r)) }))
       .filter((c) => c.delta !== 0);
 
     // One UPDATE per distinct delta (everyone but join-year rows shares the same one).
@@ -678,6 +691,99 @@ export async function updateLeaveType(id: string, data: LeaveTypeUpdate, actorId
     }
     return { type, balancesUpdated: changes.length };
   });
+}
+
+export type CycleChangeResult = { rowsUpdated: number; rowsCreated: number; grantChanges: number };
+
+/**
+ * Re-keys the organization's leave balances after its year cycle changed from `oldStart` to
+ * `newStart` (src/lib/year-cycle.ts), so each existing year number now means the new cycle:
+ *  - used: recomputed from approved leave, each request counted in the cycle its first day falls in
+ *    (a row is created where approved leave lands in a cycle that had none);
+ *  - granted: the join-cycle proration is redone (grantForYear under the new cycle minus under the old,
+ *    at the type's current quota) and logged as CYCLE_CHANGE ledger entries; manual adjustments, quota
+ *    changes and full-year grants are untouched.
+ * Pending leave needs nothing: it is reserved by date range on read. Runs in one transaction, with
+ * one UPDATE per distinct value rather than per row.
+ */
+export async function rebalanceForCycleChange(oldStart: number, newStart: number, actorId: string): Promise<CycleChangeResult> {
+  if (oldStart === newStart) return { rowsUpdated: 0, rowsCreated: 0, grantChanges: 0 };
+  return db.$transaction(
+    async (tx) => {
+      const types = await tx.leaveType.findMany({ select: { id: true, name: true, annualQuota: true } });
+      const employees = await tx.employee.findMany({ select: { id: true, joinDate: true } });
+      const rows = await tx.leaveBalance.findMany({ select: { id: true, employeeId: true, leaveTypeId: true, year: true, used: true } });
+      const approved = await tx.leaveRequest.findMany({
+        where: { status: "APPROVED" },
+        select: { employeeId: true, leaveTypeId: true, fromDate: true, days: true },
+      });
+
+      const quota = new Map(types.map((t) => [t.id, num(t.annualQuota)]));
+      const typeName = new Map(types.map((t) => [t.id, t.name]));
+      const joined = new Map(employees.map((e) => [e.id, e.joinDate]));
+      const key = (employeeId: string, leaveTypeId: string, year: number) => `${employeeId}|${leaveTypeId}|${year}`;
+
+      const usedBy = new Map<string, number>();
+      for (const r of approved) {
+        const k = key(r.employeeId, r.leaveTypeId, requestYear(r.fromDate, newStart));
+        usedBy.set(k, round1((usedBy.get(k) ?? 0) + num(r.days)));
+      }
+
+      const group = (m: Map<number, string[]>, value: number, id: string) => m.set(value, [...(m.get(value) ?? []), id]);
+      const grantDeltas = new Map<number, string[]>();
+      const usedValues = new Map<number, string[]>();
+      const ledger: Prisma.LeaveBalanceAdjustmentCreateManyInput[] = [];
+      const touched = new Set<string>();
+      const from = cycleName(oldStart);
+      const to = cycleName(newStart);
+
+      for (const r of rows) {
+        const k = key(r.employeeId, r.leaveTypeId, r.year);
+        touched.add(k);
+        const join = joined.get(r.employeeId);
+        const q = quota.get(r.leaveTypeId);
+        if (join && q !== undefined) {
+          const delta = round1(grantForYear(q, r.year, join, newStart) - grantForYear(q, r.year, join, oldStart));
+          if (delta !== 0) {
+            group(grantDeltas, delta, r.id);
+            ledger.push({
+              employeeId: r.employeeId,
+              leaveTypeId: r.leaveTypeId,
+              year: r.year,
+              days: delta,
+              kind: "CYCLE_CHANGE",
+              reason: `Year cycle changed from ${from} to ${to}: ${typeName.get(r.leaveTypeId)} for ${cycleLabel(r.year, newStart)} re-prorated from the join date`,
+              createdById: actorId,
+            });
+          }
+        }
+        const used = usedBy.get(k) ?? 0;
+        if (used !== num(r.used)) group(usedValues, used, r.id);
+      }
+
+      const create: Prisma.LeaveBalanceCreateManyInput[] = [];
+      for (const [k, used] of usedBy) {
+        if (touched.has(k)) continue;
+        const [employeeId, leaveTypeId, y] = k.split("|");
+        const join = joined.get(employeeId);
+        const granted = join ? grantForYear(quota.get(leaveTypeId) ?? 0, Number(y), join, newStart) : 0;
+        create.push({ employeeId, leaveTypeId, year: Number(y), granted, used });
+      }
+
+      for (const [delta, ids] of grantDeltas) {
+        await tx.leaveBalance.updateMany({ where: { id: { in: ids } }, data: { granted: { increment: delta } } });
+      }
+      for (const [used, ids] of usedValues) {
+        await tx.leaveBalance.updateMany({ where: { id: { in: ids } }, data: { used } });
+      }
+      if (create.length) await tx.leaveBalance.createMany({ data: create, skipDuplicates: true });
+      if (ledger.length) await tx.leaveBalanceAdjustment.createMany({ data: ledger });
+
+      const updated = new Set([...grantDeltas.values(), ...usedValues.values()].flat());
+      return { rowsUpdated: updated.size, rowsCreated: create.length, grantChanges: ledger.length };
+    },
+    { timeout: 60_000 },
+  );
 }
 
 /** Ledger entries for an employee, newest first; optionally one year. */

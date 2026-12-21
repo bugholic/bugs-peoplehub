@@ -5,6 +5,8 @@ import { requireSession, route, readJson, can, forbidden } from "@/lib/authz";
 import { leaveApplySchema, leaveCombinedApplySchema, leaveListQuery, parseQuery } from "@/lib/validators";
 import { onLeaveSubmitted } from "@/lib/notification-events";
 import { applyCombinedLeave, applyLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
+import { organizationYearStart } from "@/lib/timezone";
+import { cycleBounds } from "@/lib/year-cycle";
 
 export const GET = route(async (req) => {
   const session = await requireSession();
@@ -12,7 +14,8 @@ export const GET = route(async (req) => {
 
   const where: Prisma.LeaveRequestWhereInput = { status: q.status };
   if (q.year) {
-    where.fromDate = { gte: new Date(Date.UTC(q.year, 0, 1)), lte: new Date(Date.UTC(q.year, 11, 31)) };
+    // Cycle year (src/lib/year-cycle.ts): requests whose first day falls in that cycle.
+    where.fromDate = cycleBounds(q.year, await organizationYearStart());
   }
   if (q.scope === "mine") {
     where.employeeId = session.employeeId;

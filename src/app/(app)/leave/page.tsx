@@ -7,6 +7,7 @@ import { Alert, Avatar, Badge, Button, Card, CardTitle, EmptyState, Field, Input
 import { CheckIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDate, parseIsoDate, todayIso } from "@/lib/dates";
+import { cycleLabel, cycleYearOf } from "@/lib/year-cycle";
 
 type LeaveType = {
   id: string;
@@ -144,11 +145,11 @@ type Balance = {
   available: number;
 };
 
-/** The signed-in employee's balance per leave type for the current year. */
+/** The signed-in employee's balance per leave type for the current year of the organization's cycle. */
 function MyBalances({ refreshKey }: { refreshKey: number }) {
   const [balances, setBalances] = useState<Balance[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const year = todayIso().slice(0, 4);
+  const year = cycleYearOf(todayIso());
 
   useEffect(() => {
     let live = true;
@@ -181,8 +182,8 @@ function MyBalances({ refreshKey }: { refreshKey: number }) {
   if (limited.length === 0) return null;
 
   return (
-    <section aria-label={`Your leave balances for ${year}`} className="mb-6">
-      <p className="mb-2 text-[13px] font-semibold text-foreground/80">Your balances · {year}</p>
+    <section aria-label={`Your leave balances for ${cycleLabel(year)}`} className="mb-6">
+      <p className="mb-2 text-[13px] font-semibold text-foreground/80">Your balances · {cycleLabel(year)}</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {limited.map((b) => (
           <BalanceTile key={b.leaveTypeId} b={b} />
@@ -880,7 +881,7 @@ function AdminTab({ canTypes, canHolidays }: { canTypes: boolean; canHolidays: b
         apiFetch<{ items: AdminLeaveType[] }>("/api/leave/types", {
           cache: "no-store",
         }),
-        apiFetch<{ items: { id: string; date: string; name: string }[] }>(`/api/holidays?year=${Number(todayIso().slice(0, 4))}`),
+        apiFetch<{ items: { id: string; date: string; name: string }[] }>(`/api/holidays?year=${cycleYearOf(todayIso())}`),
       ]);
       setTypes(t.items);
       setHolidays(h.items);
@@ -1007,7 +1008,7 @@ function AdminTab({ canTypes, canHolidays }: { canTypes: boolean; canHolidays: b
       </Card>
 
       <Card>
-        <CardTitle>Holidays in {todayIso().slice(0, 4)}</CardTitle>
+        <CardTitle>Holidays in {cycleLabel(cycleYearOf(todayIso()))}</CardTitle>
         {holidays.length === 0 ? (
           <p className="text-sm text-muted-foreground">No holidays added for this year.</p>
         ) : (

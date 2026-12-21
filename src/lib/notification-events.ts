@@ -2,6 +2,8 @@ import { db } from "./db";
 import { notify } from "./notifications";
 import { employeesWithPermission } from "./access-roles";
 import { formatDate, toIsoDate } from "./dates";
+import { organizationYearStart } from "./timezone";
+import { cycleLabel } from "./year-cycle";
 
 /**
  * Domain events -> notifications. Each is called by a route after its write commits,
@@ -141,10 +143,12 @@ export const onLeaveShortened = (
 export const onBalanceAdjusted = (adjustment: { employeeId: string; days: number; reason: string; leaveType: { name: string }; year: number }, actorId: string) =>
   safely("BALANCE_ADJUSTED", async () => {
     const credited = adjustment.days > 0;
+    // The year as the company counts it: "2026", or "2026–27" with an April-March cycle.
+    const year = cycleLabel(adjustment.year, await organizationYearStart());
     await notify([adjustment.employeeId], {
       type: "BALANCE_ADJUSTED",
       title: `Your ${adjustment.leaveType.name} balance was ${credited ? "credited" : "debited"} ${days(Math.abs(adjustment.days))}`,
-      body: `${adjustment.year} · ${adjustment.reason}`,
+      body: `${year} · ${adjustment.reason}`,
       link: LINKS.employee(adjustment.employeeId),
       actorId,
     });

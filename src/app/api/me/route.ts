@@ -3,6 +3,7 @@ import { db, dbUnscoped } from "@/lib/db";
 import { requireSession, route } from "@/lib/authz";
 import { employeeTimeZone } from "@/lib/timezone";
 import { todayIso, toIsoDate } from "@/lib/dates";
+import { DEFAULT_YEAR_START_MONTH, cycleLabel, cycleRange, cycleYearOf } from "@/lib/year-cycle";
 import { scheduledMinutes, shiftWindow } from "@/lib/shifts";
 
 export const GET = route(async () => {
@@ -31,7 +32,7 @@ export const GET = route(async () => {
     },
   });
   const [org, timeZone, defaultShift] = await Promise.all([
-    dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { bannerUrl: true, timeZone: true } }),
+    dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { bannerUrl: true, timeZone: true, yearStartMonth: true } }),
     employeeTimeZone(session.employeeId),
     row?.shift ? null : db.shift.findFirst({ where: { isDefault: true }, select: { name: true, startTime: true, endTime: true } }),
   ]);
@@ -45,6 +46,11 @@ export const GET = route(async () => {
     // When today's shift ends (in their zone), so the dashboard can tell a break from done-for-the-day.
     endsAt: shiftWindow(s, todayIso(new Date(), timeZone), timeZone).end.toISOString(),
   };
+  // The organization's year cycle (src/lib/year-cycle.ts) and the cycle today falls in, so clients pick and label
+  // leave / holiday years the way the company counts them ("2026" for January-December, "2026–27" for April-March).
+  const startMonth = org?.yearStartMonth ?? DEFAULT_YEAR_START_MONTH;
+  const cycleYear = cycleYearOf(todayIso(new Date(), org?.timeZone ?? timeZone), startMonth);
+  const yearCycle = { startMonth, year: cycleYear, label: cycleLabel(cycleYear, startMonth), ...cycleRange(cycleYear, startMonth) };
   let employee = null;
   if (row) {
     const { _count, reportingManager: m, joinDate, ...rest } = row;
@@ -67,6 +73,7 @@ export const GET = route(async () => {
     // timeZone: the signed-in person's zone (their location's, else the org's); use it to show times and "today".
     timeZone,
     shift,
-    organization: { bannerUrl: org?.bannerUrl ?? null, timeZone: org?.timeZone ?? timeZone },
+    organization: { bannerUrl: org?.bannerUrl ?? null, timeZone: org?.timeZone ?? timeZone, yearStartMonth: startMonth },
+    yearCycle,
   });
 });

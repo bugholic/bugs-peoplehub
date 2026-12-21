@@ -381,6 +381,17 @@ the error message from the response on 400/409. Exclude the employee themself fr
 
 **Server:** `route()` in `src/lib/authz.ts` honours an optional `Idempotency-Key` on every non-GET (`src/lib/idempotency.ts`, table `IdempotentRequest`, migration `20261221000000_idempotent_requests`): a retry after success replays the stored 2xx (`Idempotent-Replayed: true`), a concurrent duplicate gets 409 `IDEMPOTENCY_IN_PROGRESS`, a key reused on another path 422 `IDEMPOTENCY_KEY_REUSED`; failures aren't stored. The daily cron prunes rows older than 7 days.
 
+## M18. Company year cycle ✅ (X9, done in `mobile/` 2026-12-21)
+**Rule:** an organization picks the 12 months its year runs over (`Organization.yearStartMonth`: 1 = January–December, the default; 4 = April–March). Every leave and holiday `year` in the API is a **cycle year**: the calendar year the cycle starts in. With an April start, `year=2026` means 1 Apr 2026 – 31 Mar 2027, labelled "2026–27"; with January it is the calendar year, labelled "2026".
+
+- `GET /api/me` adds `organization.yearStartMonth` and `yearCycle: { startMonth, year, label, from, to }` (the cycle today falls in).
+- `GET /api/leave/balances` and `GET /api/holidays`: `year` is optional and defaults to the current cycle; both now also return `year` and `cycle: { startMonth, label, from, to, current }`. `GET /api/leave/requests?year=` filters by the cycle the first day falls in.
+- Applying for leave: a request can't span two cycles (400 `CROSS_YEAR`, message names the cycle). With an April start, leave may now cross 31 December but not 31 March.
+- Adjustment history (`LeaveBalanceAdjustment.kind`) gains `CYCLE_CHANGE`: written when an admin changes the cycle and a joining-year grant is re-prorated. Show it like `QUOTA_CHANGE` ("Year cycle change").
+- Changing the cycle is web-only (Settings → Year cycle, `PATCH /api/organization { yearStartMonth }`, `org.structure`).
+
+**Done in `mobile/`:** `Me.yearCycle` / `YearCycle` in `lib/types.ts`, `useMe().yearCycle`, `cycleLabel()` in `lib/dates.ts`; Home and Leave tabs and the sync warm-up read `/api/leave/balances` and `/api/holidays` without `year` (server default = current cycle), the Holidays screen steps from `yearCycle.year` and shows the cycle label. Not done: a `CYCLE_CHANGE` label (the app has no adjustment-history screen yet).
+
 ## `lib/types.ts` checklist
 
 - [ ] `AuthSession`: `permissions: string[]`, `accessRole: Ref | null`
@@ -393,6 +404,7 @@ the error message from the response on 400/409. Exclude the employee themself fr
 - [ ] `LeaveBalance`: `paid`, `unlimited`, `annualGrant`, `carriedForward`
 - [ ] `LeaveRequest`: `groupId`
 - [ ] `Me`: `timeZone`, `organization.timeZone`
+- [x] `Me`: `organization.yearStartMonth`, `yearCycle` (M18)
 - [ ] New: `EmployeeProfile` (`access` + per-section `data`), `ProfileSection`
 - [ ] `Location`: `timeZone: string | null`, `weekOff: string | null`
 - [ ] New: `Notification`, `Shift`, `LeaveBalanceAdjustment`, `LeavePreview`, `OrganizationSettings`
@@ -416,3 +428,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-14 | X6 | No mobile change. New permission key `org.mcp` (M0: just another key in `permissions`); web-only MCP connection guide in Settings |
 | 2026-12-20 | X7 | API: day `workMode` is now always `OFFICE`/`REMOTE` (latest session; `HYBRID` no longer returned by `/api/attendance` or punch responses) and `POST /api/attendance/check-out` adds `checkOutMode: "OFFICE"\|"REMOTE"\|null` and `checkOutOffice: {id,name}\|null` to its response so the client can show where the check-out was seen. Web update only; mobile not changed |
 | 2026-12-21 | X8 | M17 offline-first mobile (SQLite cache + outbox + background sync); `Idempotency-Key` on all writes |
+| 2026-12-21 | X9 | M18 company year cycle: leave/holiday `year` = cycle year; `/api/me` `yearCycle`; balances/holidays default to the current cycle; `CYCLE_CHANGE` adjustment kind. Mobile updated (default year from server, holidays screen labels) |

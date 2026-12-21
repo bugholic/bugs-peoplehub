@@ -6,6 +6,7 @@ import { apiFetch, errorMessage, getSnapshot, setSnapshot } from "@/lib/api-clie
 import { Alert, Avatar, Button, Card, CardTitle, PageHeader, Spinner } from "@/components/ui";
 import { CheckIcon, LogInIcon, LogOutIcon, PinIcon, XIcon } from "@/components/icons";
 import { displayTimeZone, formatDate, formatDuration, formatMinutes, formatTime, parseIsoDate, todayIso } from "@/lib/dates";
+import { cycleYearOf } from "@/lib/year-cycle";
 import { ANDROID_APK_URL } from "@/lib/mobile-app";
 import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAction, type PunchLog } from "@/lib/punch";
 import { CalendarIcon, DownloadIcon } from "@/components/icons";
@@ -95,7 +96,8 @@ export default function DashboardPage() {
       const meRes = await apiFetch<Me>("/api/me");
       setMe(meRes);
       const month = todayIso().slice(0, 7);
-      const year = Number(todayIso().slice(0, 4));
+      // The organization's year cycle (Settings → Year cycle), e.g. 2026 = Apr 2026 – Mar 2027.
+      const year = cycleYearOf(todayIso());
       const can = (p: string) => meRes.session.permissions.includes(p);
       const modules = new Set(meRes.session.plan.modules);
       const has = (m: string) => modules.has(m);

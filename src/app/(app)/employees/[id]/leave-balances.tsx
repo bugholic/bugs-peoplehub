@@ -5,6 +5,7 @@ import { apiFetch, errorMessage } from "@/lib/api-client";
 import { Alert, Button, Card, CardTitle, Field, Input, Select, Textarea, cx } from "@/components/ui";
 import { PlusIcon } from "@/components/icons";
 import { formatDate, todayIso } from "@/lib/dates";
+import { cycleLabel, cycleYearOf } from "@/lib/year-cycle";
 
 type Balance = {
   leaveTypeId: string;
@@ -24,7 +25,7 @@ type Adjustment = {
   leaveType: { id: string; name: string; code: string };
   year: number;
   days: number;
-  kind: "MANUAL" | "QUOTA_CHANGE";
+  kind: "MANUAL" | "QUOTA_CHANGE" | "CYCLE_CHANGE";
   reason: string;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
@@ -32,12 +33,15 @@ type Adjustment = {
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
+const KIND_BADGE: Partial<Record<Adjustment["kind"], string>> = { QUOTA_CHANGE: "Quota change", CYCLE_CHANGE: "Year cycle change" };
+
 /**
- * Leave balances for one employee and year, the adjustment history, and (for holders of
- * leave.adjust_balances viewing someone else) a credit/debit form.
+ * Leave balances for one employee and year of the organization's cycle (src/lib/year-cycle.ts),
+ * the adjustment history, and (for holders of leave.adjust_balances viewing someone else) a
+ * credit/debit form.
  */
 export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: string; canAdjust: boolean }) {
-  const thisYear = Number(todayIso().slice(0, 4));
+  const thisYear = cycleYearOf(todayIso());
   const [year, setYear] = useState(thisYear);
   const [balances, setBalances] = useState<Balance[] | null>(null);
   const [history, setHistory] = useState<Adjustment[]>([]);
@@ -97,7 +101,7 @@ export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: strin
           <div className="flex items-center gap-2">
             <Select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year" className="h-8 w-auto text-[13px]">
               {[thisYear - 1, thisYear, thisYear + 1].map((y) => (
-                <option key={y} value={y}>{y}</option>
+                <option key={y} value={y}>{cycleLabel(y)}</option>
               ))}
             </Select>
             {canAdjust && !formOpen && (
@@ -134,7 +138,7 @@ export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: strin
             <Input type="number" min={0.5} max={365} step={0.5} required value={form.days} onChange={(e) => setForm((f) => ({ ...f, days: e.target.value }))} />
           </Field>
           <div className="sm:col-span-3">
-            <Field label={`Reason (kept in the history for ${year})`}>
+            <Field label={`Reason (kept in the history for ${cycleLabel(year)})`}>
               <Textarea
                 required
                 minLength={3}
@@ -193,7 +197,7 @@ export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: strin
       )}
 
       <div className="mt-6">
-        <p className="mb-2 text-[13px] font-semibold text-foreground/80">Adjustment history · {year}</p>
+        <p className="mb-2 text-[13px] font-semibold text-foreground/80">Adjustment history · {cycleLabel(year)}</p>
         {history.length === 0 ? (
           <p className="text-sm text-muted-foreground">No adjustments this year.</p>
         ) : (
@@ -203,8 +207,8 @@ export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: strin
                 <div className="min-w-0">
                   <p className="text-foreground">
                     <span className="font-medium">{a.leaveType.name}</span>
-                    {a.kind === "QUOTA_CHANGE" && (
-                      <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border">Quota change</span>
+                    {KIND_BADGE[a.kind] && (
+                      <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border">{KIND_BADGE[a.kind]}</span>
                     )}
                   </p>
                   <p className="text-foreground/80">{a.reason}</p>
