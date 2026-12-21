@@ -29,7 +29,7 @@ let generation = 0; // bumped on invalidate so responses that started before a w
 const MIN = 60_000;
 // Slow-changing reference data gets a long TTL; everything else a short one.
 const TTL_RULES: [RegExp, number][] = [
-  [/^\/api\/(lookups|departments|designations|locations|leave\/types|holidays)(\?|$)/, 5 * MIN],
+  [/^\/api\/(lookups|departments|designations|locations|leave\/types|holidays|policies)(\?|$)/, 5 * MIN],
   [/^\/api\/me(\?|$)/, MIN],
 ];
 const DEFAULT_TTL = 15_000;

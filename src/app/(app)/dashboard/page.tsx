@@ -12,6 +12,7 @@ import { punch as punchWithLocation, punchMessage, WORK_MODE_LABEL, type PunchAc
 import { CalendarIcon, DownloadIcon } from "@/components/icons";
 import { ProfileCard, type MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
+import { PoliciesCard, type Policy } from "./policies-card";
 import { MobileHome } from "./mobile-home";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -67,6 +68,7 @@ type DashboardSnapshot = {
   pendingLeave: LeaveRequest[];
   pendingReg: Regularization[];
   pendingRemote: RemoteRequest[];
+  policies: Policy[];
 };
 const SNAPSHOT_KEY = "dashboard";
 
@@ -83,6 +85,7 @@ export default function DashboardPage() {
   const [pendingLeave, setPendingLeave] = useState<LeaveRequest[]>(snap?.pendingLeave ?? []);
   const [pendingReg, setPendingReg] = useState<Regularization[]>(snap?.pendingReg ?? []);
   const [pendingRemote, setPendingRemote] = useState<RemoteRequest[]>(snap?.pendingRemote ?? []);
+  const [policies, setPolicies] = useState<Policy[]>(snap?.policies ?? []);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(!snap);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +110,7 @@ export default function DashboardPage() {
 
       // Only people with direct reports get this; reports never see their manager's status.
       const hasReports = (meRes.employee?.directReports ?? 0) > 0;
-      const [attendance, dept, reportsRes, hol, leaveBalances, leaveReqs, regReqs, remoteReqs] = await Promise.all([
+      const [attendance, dept, reportsRes, hol, leaveBalances, leaveReqs, regReqs, remoteReqs, policiesRes] = await Promise.all([
         has("attendance")
           ? apiFetch<{ days: AttendanceDay[]; summary: AttendanceSummary }>(`/api/attendance?month=${month}`)
           : Promise.resolve({ days: [], summary: null }),
@@ -118,6 +121,7 @@ export default function DashboardPage() {
         has("leave") && leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
         has("attendance") && regApprover ? apiFetch<{ items: Regularization[] }>("/api/attendance/regularizations?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
         has("attendance") && isHr ? apiFetch<{ items: RemoteRequest[] }>("/api/attendance/remote-requests?scope=all&status=PENDING") : Promise.resolve({ items: [] }),
+        apiFetch<{ items: Policy[] }>("/api/policies"),
       ]);
 
       const next: DashboardSnapshot = {
@@ -132,6 +136,7 @@ export default function DashboardPage() {
         pendingReg: regReqs.items,
         // HR can't decide their own remote day, so keep it out of their queue.
         pendingRemote: remoteReqs.items.filter((r) => r.employee.id !== meRes.employee?.id),
+        policies: policiesRes.items,
       };
       setSnapshot(SNAPSHOT_KEY, next);
       setToday(next.today);
@@ -143,6 +148,7 @@ export default function DashboardPage() {
       setPendingLeave(next.pendingLeave);
       setPendingReg(next.pendingReg);
       setPendingRemote(next.pendingRemote);
+      setPolicies(next.policies);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -224,7 +230,7 @@ export default function DashboardPage() {
   const has = (m: string) => me?.session.plan.modules.includes(m) ?? false;
   const canExportAttendance = has("attendance") && !!me?.session.permissions.some((p) => p === "attendance.report_all" || p === "attendance.report_team");
   const pendingCount = pendingLeave.length + pendingReg.length + pendingRemote.length;
-  const calendarShown = !!calendar.feed && calendar.feed.status !== "declined" && calendar.feed.status !== "disabled";
+  const canManagePolicies = !!me?.session.permissions.includes("policies.manage");
 
   async function showCalendar() {
     try {
@@ -244,6 +250,9 @@ export default function DashboardPage() {
         reports={reports}
         holidays={holidays}
         balances={balances}
+        policies={policies}
+        canManagePolicies={canManagePolicies}
+        onPoliciesChanged={load}
         calendar={calendar}
         busy={busy}
         notice={notice}
@@ -346,15 +355,15 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        <CalendarCard calendar={calendar} className="lg:col-span-2" />
+        <CalendarCard calendar={calendar} className="lg:col-span-3" />
 
         {has("leave") && (
-          <Card className={calendarShown ? "" : "lg:col-span-3"}>
+          <Card className="lg:col-span-1">
             <CardTitle>Upcoming holidays</CardTitle>
             {holidays.length === 0 ? (
               <p className="text-sm text-muted-foreground">No more holidays this year.</p>
             ) : (
-              <ul className={calendarShown ? "space-y-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-5"}>
+              <ul className="space-y-3">
                 {holidays.map((h) => {
                   const d = parseIsoDate(h.date);
                   return (
@@ -374,6 +383,13 @@ export default function DashboardPage() {
             )}
           </Card>
         )}
+
+        <PoliciesCard
+          policies={policies}
+          canManage={canManagePolicies}
+          onChanged={load}
+          className="lg:col-span-2"
+        />
 
         {ANDROID_APK_URL && (
           <Card>

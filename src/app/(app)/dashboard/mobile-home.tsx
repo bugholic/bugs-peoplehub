@@ -21,6 +21,7 @@ import { formatDuration, formatMinutes, formatTime, parseIsoDate } from "@/lib/d
 import { WORK_MODE_LABEL, type PunchAction } from "@/lib/punch";
 import type { MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
+import { PoliciesCard, type Policy } from "./policies-card";
 
 const DEFAULT_WORKDAY_MINUTES = 9 * 60;
 
@@ -52,6 +53,9 @@ export function MobileHome({
   reports,
   holidays,
   balances,
+  policies,
+  canManagePolicies,
+  onPoliciesChanged,
   calendar,
   busy,
   notice,
@@ -67,6 +71,9 @@ export function MobileHome({
   reports: MobileReports;
   holidays: MobileHoliday[];
   balances: MobileBalance[] | null;
+  policies: Policy[];
+  canManagePolicies: boolean;
+  onPoliciesChanged: () => Promise<void>;
   calendar: Calendar;
   busy: string | null;
   notice: string | null;
@@ -286,6 +293,14 @@ export function MobileHome({
                 </MobileCard>
               </>
             )}
+
+            <SectionTitle>Policies</SectionTitle>
+            <PoliciesCard
+              variant="mobile"
+              policies={policies}
+              canManage={canManagePolicies}
+              onChanged={onPoliciesChanged}
+            />
           </>
         )}
       </div>

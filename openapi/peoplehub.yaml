@@ -12,6 +12,7 @@ tags:
   - name: Attendance
   - name: Roles
   - name: Notifications
+  - name: Policies
   - name: Jobs
 
 components:
@@ -98,9 +99,19 @@ components:
           type: array
           description: Effective permissions for this request.
           items: { $ref: "#/components/schemas/Permission" }
+    Policy:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        fileName: { type: string, description: "Original PDF file name" }
+        fileSize: { type: integer, description: "PDF size in bytes" }
+        pdfUrl: { type: string, description: "Auth-checked route streaming the PDF" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     Permission:
       type: string
-      enum: [employees.view_all, employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members]
+      enum: [employees.view_all, employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members, org.mcp, policies.manage]
     AccessRole:
       type: object
       properties:
@@ -1525,6 +1536,97 @@ paths:
       responses:
         "200": { description: OK }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/policies:
+    get:
+      tags: [Policies]
+      summary: List company policies, newest first (every member)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Policy" }
+    post:
+      tags: [Policies]
+      summary: Upload a company policy PDF (admin only, needs policies.manage)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, file]
+              properties:
+                title: { type: string, maxLength: 150 }
+                file: { type: string, format: binary, description: "PDF, max 4 MB (validated by its bytes)" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Policy" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/policies/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Policies]
+      summary: Update a company policy's title and/or replace its PDF (admin only, needs policies.manage)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 150 }
+                file: { type: string, format: binary, description: "Replacement PDF, max 4 MB" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Policy" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Policies]
+      summary: Remove a company policy and its PDF (admin only, needs policies.manage)
+      responses:
+        "200": { description: OK }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/policies/{id}/pdf:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Policies]
+      summary: Stream a policy PDF (every member)
+      responses:
+        "200":
+          description: The PDF bytes
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/attendance/check-in:

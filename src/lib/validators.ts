@@ -162,6 +162,9 @@ export const holidaySchema = z.object({
   locationId: id.nullable().optional(),
 });
 
+export const policyCreateSchema = z.object({ title: z.string().trim().min(1).max(150) }).strict();
+export const policyUpdateSchema = z.object({ title: z.string().trim().min(1).max(150).optional() }).strict();
+
 export const monthQuery = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Must be YYYY-MM"),
   employeeId: id.optional(),

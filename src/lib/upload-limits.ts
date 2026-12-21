@@ -6,6 +6,7 @@
  */
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 export const MAX_BANNER_BYTES = 4 * 1024 * 1024;
+export const MAX_POLICY_BYTES = 4 * 1024 * 1024;
 
 export const formatBytes = (n: number) =>
   n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB` : `${Math.ceil(n / 1024)} KB`;

@@ -2,7 +2,7 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 
 /** Private Supabase Storage bucket (create it in the dashboard: Storage -> New bucket, public off). */
 export const BUCKET = process.env.SUPABASE_STORAGE_BUCKET ?? "assets";
-export { MAX_PHOTO_BYTES, MAX_BANNER_BYTES } from "./upload-limits";
+export { MAX_PHOTO_BYTES, MAX_BANNER_BYTES, MAX_POLICY_BYTES } from "./upload-limits";
 
 // Supabase Storage speaks S3. Explicit SUPABASE_* / STORAGE_REGION vars (not AWS_*, which the Neon
 // CLI also writes to .env.local). Path-style addressing is required.
@@ -25,6 +25,13 @@ export const photoKey = (organizationId: string, employeeId: string) =>
   `orgs/${organizationId}/employees/${employeeId}/photo`;
 
 export const bannerKey = (organizationId: string) => `orgs/${organizationId}/banner`;
+
+export const policyKey = (organizationId: string, policyId: string) => `orgs/${organizationId}/policies/${policyId}.pdf`;
+
+/** Identify a PDF from its bytes (never trust the client's Content-Type or file extension). */
+export function isPdf(b: Uint8Array): boolean {
+  return b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
+}
 
 /** Identify the image from its bytes (never trust the client's Content-Type). */
 export function sniffImage(b: Uint8Array): "image/jpeg" | "image/png" | "image/webp" | null {
