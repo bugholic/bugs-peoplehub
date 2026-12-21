@@ -6,8 +6,9 @@ import { MCP_TOOLS, ToolError, type ToolContext } from "./tools";
 
 export const SERVER_INFO = { name: "peoplehub", version: "1.0.0" };
 
-export const SERVER_INSTRUCTIONS = `PeopleHub is an HR system (employees, attendance, leave). These tools set up and maintain the signed-in user's company in it, and let any employee handle their own attendance and leave.
-- Self-service (any employee, for themselves; no setup needed, so don't start with get_company_setup): get_my_attendance, check_in, check_out, get_leave_balances (omit employee), preview_leave, apply_leave, list_my_leave_requests, withdraw_leave. Check-ins from an assistant carry no location, so they count as remote work for HR to review. Confirm the details with the user before apply_leave or withdraw_leave.
+export const SERVER_INSTRUCTIONS = `PeopleHub is an HR system (employees, attendance, leave). These tools set up and maintain the signed-in user's company in it, and let any employee manage their own leave.
+- Leave self-service (any employee, for themselves; no setup needed, so don't start with get_company_setup): get_leave_balances (omit employee), preview_leave, apply_leave, list_my_leave_requests, withdraw_leave. Confirm the details with the user before apply_leave or withdraw_leave.
+- Checking in or out is not available here: tell the user to use the PeopleHub app, which verifies their location.
 - For company setup, call get_company_setup first: it returns ids, what the user may change, and a checklist of what is missing.
 - Every call acts as the signed-in user with their PeopleHub permissions; a refusal means they lack that permission, so tell them instead of retrying.
 - Prefer the batch tools (add_departments, add_designations, add_holidays, add_employees) and refer to departments, designations, locations, shifts and managers by name.

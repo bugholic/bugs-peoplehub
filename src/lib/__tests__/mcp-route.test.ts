@@ -35,6 +35,12 @@ describe("MCP protocol surface", () => {
     expect(result.tools.find((t: { name: string }) => t.name === "delete_department").annotations.destructiveHint).toBe(true);
   });
 
+  it("offers leave self-service but no check-in/out: an assistant can't verify the person's location", () => {
+    const names = MCP_TOOLS.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["apply_leave", "withdraw_leave", "list_my_leave_requests", "preview_leave", "get_leave_balances"]));
+    expect(names.filter((n) => /check_?(in|out)|attendance|punch/i.test(n))).toEqual([]);
+  });
+
   it("offers the setup prompt", async () => {
     const { result } = await body(await handler(rpc("prompts/list")));
     expect(result.prompts.map((p: { name: string }) => p.name)).toContain("set_up_company");

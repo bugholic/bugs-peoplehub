@@ -22,14 +22,13 @@ const CAN_DO = [
   "Office locations, shifts, departments and designations",
   "Leave types and the holiday calendar",
   "Employees (in bulk, managers by email), access roles and members",
-  "Your own attendance and leave: check in / out, apply for and withdraw leave, see balances",
+  "Your own leave: balances, apply for and withdraw leave",
 ];
 
 const PROMPTS = [
   "Set up my company in PeopleHub",
   "Add departments Engineering, Sales and HR, and a 10:00–19:00 general shift",
   "Add these 12 employees from the list below; Priya manages the Sales team",
-  "Check me in",
   "Apply for casual leave next Friday for a family function",
 ];
 
@@ -215,7 +214,7 @@ export function AiAssistantSetting() {
           Only people whose role includes <B>Connect AI assistants (MCP)</B> can connect. Admins always can; turn it on for other roles in <B>Roles &amp; permissions</B>.
         </li>
         <li>It reads back lists before creating them and asks before deleting anything. Duplicates are skipped, so running a step twice is safe.</li>
-        <li>An assistant can&apos;t send your location, so check-ins made through it count as remote work and go to HR for review. Check in from the PeopleHub app at the office.</li>
+        <li>Checking in and out isn&apos;t available through an assistant, because it can&apos;t verify where you are. Use the PeopleHub app.</li>
         <li>If you belong to several organizations, tell it which one to use.</li>
         <li>To disconnect, remove the connector (or server) in your assistant.</li>
       </ul>
