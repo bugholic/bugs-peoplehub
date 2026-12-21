@@ -13,6 +13,8 @@ export type Session = {
   /** Clerk org role. ADMIN is the organization owner tier and always holds every permission. */
   role: Role;
   name: string;
+  /** Job title from the employee directory, shown in the sidebar's user menu. */
+  designation?: string | null;
   /** Custom access role assigned to this employee, if any (otherwise permissions follow `role`). */
   accessRole: { id: string; name: string } | null;
   /** Effective permissions, resolved once per request. */

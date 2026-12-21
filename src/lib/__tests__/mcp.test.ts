@@ -107,6 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     for (const org of [ORG, OTHER_ORG]) {
       const where = { organizationId: org };
       await dbUnscoped.holiday.deleteMany({ where });
+      await dbUnscoped.leaveBalanceAdjustment.deleteMany({ where });
       await dbUnscoped.leaveBalance.deleteMany({ where });
       await dbUnscoped.notification.deleteMany({ where });
       await dbUnscoped.employee.updateMany({ where, data: { reportingManagerId: null } });
@@ -207,6 +208,29 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" }, include: { designation: true } }));
     expect(ravi.designation?.name).toBe("Engineering Manager");
     expect(ravi.reportingManagerId).toBeNull();
+  });
+
+  it("adjust_leave_balance credits and debits by leave type code, and refuses your own balance", async () => {
+    const lt = await call("create_leave_type", { name: "Casual Leave MCP", code: "CLM", annualQuota: 12 });
+    expect(lt.isError).toBe(false);
+
+    const before = await call("get_leave_balances", { employee: "ravi@mcp.test" });
+    const grantedBefore = before.data.balances.find((b: { code: string }) => b.code === "CLM").granted;
+
+    const credit = await call("adjust_leave_balance", { employee: "ravi@mcp.test", leaveType: "clm", days: 2, reason: "Worked on a holiday" });
+    expect(credit.isError).toBe(false);
+    expect(credit.data.adjustment).toMatchObject({ days: 2, kind: "MANUAL" });
+    expect(credit.data.balance.granted).toBe(grantedBefore + 2);
+
+    const debit = await call("adjust_leave_balance", { employee: "RAVI@mcp.test", leaveType: "Casual Leave MCP", days: -0.5, reason: "Correction" });
+    expect(debit.data.balance.granted).toBe(grantedBefore + 1.5);
+
+    const tooMuch = await call("adjust_leave_balance", { employee: "ravi@mcp.test", leaveType: "CLM", days: -365, reason: "Wipe it" });
+    expect(tooMuch.isError).toBe(true);
+    expect(tooMuch.data).toMatch(/below zero/);
+
+    expect((await call("adjust_leave_balance", { employee: "admin@mcp.test", leaveType: "CLM", days: 1, reason: "For me" })).data).toMatch(/your own/);
+    expect((await call("adjust_leave_balance", { employee: "ravi@mcp.test", leaveType: "XYZ", days: 1, reason: "Typo" })).data).toMatch(/No leave type named "XYZ".*CLM/);
   });
 
   it("access roles: create from permission keys and assign by name", async () => {
