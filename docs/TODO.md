@@ -1,7 +1,7 @@
 # PeopleHub: TODO / progress log
 
 Work plan for the gaps in [`HRMS-GAP-ANALYSIS.md`](./HRMS-GAP-ANALYSIS.md) (IDs like `A1` refer to that file).
-**To resume:** pick the first unchecked item in the lowest phase. Update this file after every completed task: tick it, add the date and a one-line note of what changed, and log it under "Progress log". **Also update [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md)** with any API, rule or UI change the mobile app will need (new section or edit + changelog row).
+**To resume:** pick the first unchecked item in the lowest phase. Update this file after every completed task: tick it, add the date and a one-line note of what changed, and log it under "Progress log". **Also update [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md)** with any API, rule or UI change the mobile app will need (new section or edit + changelog row). **And add the day's entry to [`DEVLOG.md`](./DEVLOG.md)** (journal + decision register).
 
 Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` skipped · `[>]` moved
 
