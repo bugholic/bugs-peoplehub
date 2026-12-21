@@ -5,6 +5,7 @@ import { badRequest, conflict } from "@/lib/errors";
 import { employeeUpdateSchema, selfUpdateSchema } from "@/lib/validators";
 import { toIsoDate } from "@/lib/dates";
 import { assertRefsInOrg } from "@/lib/refs";
+import { assertWithinEmployeeLimit } from "@/lib/subscription";
 import { onEmployeeChanged } from "@/lib/approvals";
 import { assertCanSeeEmployee, visibilityFor, visibleManager } from "@/lib/visibility";
 
@@ -69,6 +70,13 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   const { reportingManagerId, joinDate, ...rest } = admin
     ? employeeUpdateSchema.parse(body)
     : { ...selfUpdateSchema.parse(body), reportingManagerId: undefined, joinDate: undefined };
+
+  // Changing status is offboarding (or undoing it), not a profile edit: it needs the same right as
+  // DELETE, and reactivating takes a seat on the plan like adding someone does.
+  if (rest.status && rest.status !== existing.status) {
+    await requirePermission("employees.deactivate");
+    if (rest.status === "ACTIVE") await assertWithinEmployeeLimit(session.organizationId);
+  }
 
   await assertRefsInOrg({ ...rest, reportingManagerId });
   if (reportingManagerId && reportingManagerId !== existing.reportingManagerId) {

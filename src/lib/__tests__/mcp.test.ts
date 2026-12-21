@@ -110,6 +110,10 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
       await dbUnscoped.leaveBalanceAdjustment.deleteMany({ where });
       await dbUnscoped.leaveBalance.deleteMany({ where });
       await dbUnscoped.notification.deleteMany({ where });
+      await dbUnscoped.leaveRequest.deleteMany({ where });
+      await dbUnscoped.remoteWorkRequest.deleteMany({ where });
+      await dbUnscoped.attendanceSession.deleteMany({ where });
+      await dbUnscoped.attendanceLog.deleteMany({ where });
       await dbUnscoped.employee.updateMany({ where, data: { reportingManagerId: null } });
       await dbUnscoped.employee.deleteMany({ where });
       await dbUnscoped.department.deleteMany({ where });
@@ -233,6 +237,23 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     expect((await call("adjust_leave_balance", { employee: "ravi@mcp.test", leaveType: "XYZ", days: 1, reason: "Typo" })).data).toMatch(/No leave type named "XYZ".*CLM/);
   });
 
+  it("update_employee: changing status needs employees.deactivate, not just employees.edit", async () => {
+    caller = { ...session("EMPLOYEE"), permissions: ["employees.edit", "org.mcp"] };
+    try {
+      const refused = await call("update_employee", { employee: "ravi@mcp.test", status: "INACTIVE" });
+      expect(refused.isError).toBe(true);
+      // Profile edits still work with employees.edit alone, and sending the current status isn't a change.
+      expect((await call("update_employee", { employee: "ravi@mcp.test", phone: "9876543210", status: "ACTIVE" })).isError).toBe(false);
+    } finally {
+      caller = session("ADMIN");
+    }
+    expect((await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }))).status).toBe("ACTIVE");
+
+    // An admin (holds employees.deactivate) can deactivate and reactivate.
+    expect((await call("update_employee", { employee: "ravi@mcp.test", status: "INACTIVE" })).data.status).toBe("INACTIVE");
+    expect((await call("update_employee", { employee: "ravi@mcp.test", status: "ACTIVE" })).data.status).toBe("ACTIVE");
+  });
+
   it("access roles: create from permission keys and assign by name", async () => {
     const role = await call("create_access_role", { name: "HR", permissions: ["employees.view_all", "employees.create", "holidays.manage"] });
     expect(role.isError).toBe(false);
@@ -240,6 +261,64 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     expect((await call("assign_access_role", { employee: "mira@mcp.test", role: "hr" })).isError).toBe(false);
     const mira = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "mira@mcp.test" } }));
     expect(mira.accessRoleId).toBe(role.data.id);
+  });
+
+  it("self-service: a plain employee checks in and out (as remote work) and applies for and withdraws their own leave", async () => {
+    const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
+    caller = session("EMPLOYEE", ravi.id);
+    try {
+      const before = await call("get_my_attendance");
+      expect(before.isError).toBe(false);
+      expect(before.data.today).toMatchObject({ date: expect.any(String) });
+
+      const inRes = await call("check_in");
+      expect(inRes.isError).toBe(false);
+      expect(inRes.data.openSince).not.toBeNull();
+      expect(inRes.data.sessions.at(-1).workMode).toBe("REMOTE");
+      expect((await call("check_in")).data).toMatch(/already checked in/);
+      expect((await call("get_my_attendance")).data.today.openSince).not.toBeNull();
+
+      const outRes = await call("check_out");
+      expect(outRes.isError).toBe(false);
+      expect(outRes.data.openSince).toBeNull();
+      expect(outRes.data.remoteRequest.status).toBe("PENDING");
+      expect((await call("check_out")).data).toMatch(/not checked in/);
+
+      // A weekday at least two weeks out, so it is in the future and a working day (week off is Sat/Sun).
+      const day = new Date();
+      day.setUTCDate(day.getUTCDate() + 14);
+      while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1);
+      const date = day.toISOString().slice(0, 10);
+
+      const own = await call("get_leave_balances");
+      expect(own.data.employeeId).toBe(ravi.id);
+      expect(own.data.balances.some((b: { code: string }) => b.code === "CLM")).toBe(true);
+      const preview = await call("preview_leave", { leaveType: "CLM", fromDate: date, toDate: date });
+      expect(preview.data).toMatchObject({ days: 1, covered: true });
+
+      expect((await call("apply_leave", { fromDate: date, toDate: date, reason: "Family function" })).data).toMatch(/Give leaveType/);
+      const applied = await call("apply_leave", { leaveType: "clm", fromDate: date, toDate: date, reason: "Family function" });
+      expect(applied.isError).toBe(false);
+      expect(applied.data).toMatchObject({ status: "PENDING", days: 1, employee: { id: ravi.id } });
+      expect((await call("apply_leave", { leaveType: "CLM", fromDate: date, toDate: date, reason: "Again" })).data).toMatch(/already have leave booked/);
+
+      const mine = await call("list_my_leave_requests", { status: "PENDING" });
+      expect(mine.data.items.map((r: { id: string }) => r.id)).toEqual([applied.data.id]);
+
+      const withdrawn = await call("withdraw_leave", { id: applied.data.id });
+      expect(withdrawn.data.status).toBe("CANCELLED");
+      expect((await call("withdraw_leave", { id: applied.data.id })).data).toMatch(/already cancelled/);
+    } finally {
+      caller = session("ADMIN");
+    }
+    // The admin can't withdraw someone else's leave through their own self-service tool.
+    const other = await runAsOrganization(ORG, async () => {
+      const lt = await db.leaveType.findFirstOrThrow({ where: { code: "CLM" } });
+      return db.leaveRequest.create({
+        data: { employeeId: ravi.id, leaveTypeId: lt.id, fromDate: parseIsoDate("2030-01-07"), toDate: parseIsoDate("2030-01-07"), days: 1, reason: "Test", dayPart: "FULL" },
+      });
+    });
+    expect((await call("withdraw_leave", { id: other.id })).data).toMatch(/your own leave/);
   });
 
   it("acts with the caller's own permissions: a plain employee is refused", async () => {

@@ -22,12 +22,15 @@ const CAN_DO = [
   "Office locations, shifts, departments and designations",
   "Leave types and the holiday calendar",
   "Employees (in bulk, managers by email), access roles and members",
+  "Your own attendance and leave: check in / out, apply for and withdraw leave, see balances",
 ];
 
 const PROMPTS = [
   "Set up my company in PeopleHub",
   "Add departments Engineering, Sales and HR, and a 10:00–19:00 general shift",
   "Add these 12 employees from the list below; Priya manages the Sales team",
+  "Check me in",
+  "Apply for casual leave next Friday for a family function",
 ];
 
 /** Copy-to-clipboard with a short "Copied" state per item. */
@@ -80,7 +83,7 @@ export function AiAssistantSetting() {
       <CardTitle action={<span className="text-xs font-medium text-muted-foreground">MCP · Streamable HTTP · OAuth</span>}>AI assistant connection</CardTitle>
       <p className="-mt-2 mb-4 text-sm text-muted-foreground">
         Connect Claude, ChatGPT, Cursor or any client that supports the Model Context Protocol (MCP), then describe your company in plain language and it sets PeopleHub up for
-        you. Each person signs in with their own PeopleHub account, and the assistant can only do what that person could do here.
+        you, or check in and apply for leave by asking. Each person signs in with their own PeopleHub account, and the assistant can only do what that person could do here.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -188,7 +191,7 @@ export function AiAssistantSetting() {
 
       <div className="mt-6 grid gap-6 text-sm sm:grid-cols-2">
         <div>
-          <h3 className="mb-2 font-semibold">What it can set up</h3>
+          <h3 className="mb-2 font-semibold">What it can do</h3>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
             {CAN_DO.map((x) => (
               <li key={x}>{x}</li>
@@ -212,6 +215,7 @@ export function AiAssistantSetting() {
           Only people whose role includes <B>Connect AI assistants (MCP)</B> can connect. Admins always can; turn it on for other roles in <B>Roles &amp; permissions</B>.
         </li>
         <li>It reads back lists before creating them and asks before deleting anything. Duplicates are skipped, so running a step twice is safe.</li>
+        <li>An assistant can&apos;t send your location, so check-ins made through it count as remote work and go to HR for review. Check in from the PeopleHub app at the office.</li>
         <li>If you belong to several organizations, tell it which one to use.</li>
         <li>To disconnect, remove the connector (or server) in your assistant.</li>
       </ul>
