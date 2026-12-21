@@ -3,8 +3,7 @@ import { db } from "@/lib/db";
 import { isAdmin, requirePermission, requireSession } from "@/lib/authz";
 import { PERMISSION_GROUPS, ROLE_PRESETS } from "@/lib/permissions";
 import type { Session } from "@/lib/session";
-import { currentCycleYear, employeeTimeZone } from "@/lib/timezone";
-import { todayIso } from "@/lib/dates";
+import { currentCycleYear } from "@/lib/timezone";
 import { callRoute, describeError, type RouteCall, type RouteResult } from "./call-route";
 import type { OrgChoice } from "./session";
 
@@ -31,15 +30,12 @@ import * as employeeRoleRoute from "@/app/api/employees/[id]/access-role/route";
 import * as rolesRoute from "@/app/api/roles/route";
 import * as roleRoute from "@/app/api/roles/[id]/route";
 import * as roleDefaultsRoute from "@/app/api/roles/defaults/route";
-import * as attendanceRoute from "@/app/api/attendance/route";
-import * as checkInRoute from "@/app/api/attendance/check-in/route";
-import * as checkOutRoute from "@/app/api/attendance/check-out/route";
 import * as leaveRequestsRoute from "@/app/api/leave/requests/route";
 import * as leavePreviewRoute from "@/app/api/leave/requests/preview/route";
 import * as leaveCancelRoute from "@/app/api/leave/requests/[id]/cancel/route";
 
 /**
- * The company-setup and employee self-service tools the MCP endpoint (src/app/api/mcp/route.ts) exposes. Every write goes
+ * The company-setup and employee leave self-service tools the MCP endpoint (src/app/api/mcp/route.ts) exposes. Every write goes
  * through the app's own route handler (see call-route.ts), so a tool can do exactly what the
  * caller could do in the web app and nothing more: permissions, validation and duplicate rules
  * are the API's.
@@ -705,47 +701,10 @@ const assignAccessRole = tool({
   },
 });
 
-// ---- Employee self-service: the caller's own attendance and leave ----
+// ---- Employee self-service: the caller's own leave ----
 // These need no setup permission, only what every member can do in the web app (permissions.ts SELF_SERVICE).
-
-const REMOTE_PUNCH_NOTE =
-  "An assistant sends no GPS location, so this is recorded as a remote (not in-office) session; checking out of it raises a remote-work request for HR to review. " +
-  "For a geofenced office check-in, use the PeopleHub app.";
-
-const getMyAttendance = tool({
-  name: "get_my_attendance",
-  title: "Get my attendance",
-  description:
-    "Your own attendance for a month, day by day (status, check-in/out, worked minutes, sessions, open session), with a summary. " +
-    "Without a month it is the current one, and `today` is today's entry: use it to see whether you are checked in (openSince is set) before check_in or check_out.",
-  input: z.object({ month: z.string().optional().describe("YYYY-MM; default the current month") }),
-  annotations: { readOnlyHint: true },
-  run: async ({ month }, { session }) => {
-    const today = todayIso(new Date(), await employeeTimeZone(session.employeeId));
-    const data = unwrap(
-      await callRoute<{ days: { date: string }[] }>(attendanceRoute.GET, { path: "/api/attendance", query: { month: month ?? today.slice(0, 7) } }),
-    );
-    return { ...data, today: data.days.find((d) => d.date === today) ?? null };
-  },
-});
-
-const checkIn = tool({
-  name: "check_in",
-  title: "Check in",
-  description: `Check yourself in now, starting a work session. Fails if you are already checked in. ${REMOTE_PUNCH_NOTE}`,
-  input: z.object({}),
-  run: async () => ({ ...unwrap(await callRoute<object>(checkInRoute.POST, { method: "POST", path: "/api/attendance/check-in" })), note: REMOTE_PUNCH_NOTE }),
-});
-
-const checkOut = tool({
-  name: "check_out",
-  title: "Check out",
-  description:
-    "Check yourself out now, ending your open work session (also one still open from an overnight shift that began yesterday). Fails if you aren't checked in. " +
-    "A session ended here counts as remote work and goes to HR as a remote-work request.",
-  input: z.object({}),
-  run: async () => unwrap(await callRoute(checkOutRoute.POST, { method: "POST", path: "/api/attendance/check-out" })),
-});
+// Attendance (check-in/out) is deliberately not offered: an assistant can't supply a trustworthy device
+// location, so punches stay in the PeopleHub web and mobile apps where the geofence applies (DEVLOG D-35).
 
 const dayPart = z
   .enum(["FULL", "FIRST_HALF", "SECOND_HALF"])
@@ -848,9 +807,6 @@ export const MCP_TOOLS: McpTool[] = [
   updateAccessRole,
   updateBuiltInRole,
   assignAccessRole,
-  getMyAttendance,
-  checkIn,
-  checkOut,
   previewLeave,
   applyLeave,
   listMyLeaveRequests,

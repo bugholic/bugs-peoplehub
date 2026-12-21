@@ -263,27 +263,10 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     expect(mira.accessRoleId).toBe(role.data.id);
   });
 
-  it("self-service: a plain employee checks in and out (as remote work) and applies for and withdraws their own leave", async () => {
+  it("leave self-service: a plain employee applies for and withdraws their own leave", async () => {
     const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
     caller = session("EMPLOYEE", ravi.id);
     try {
-      const before = await call("get_my_attendance");
-      expect(before.isError).toBe(false);
-      expect(before.data.today).toMatchObject({ date: expect.any(String) });
-
-      const inRes = await call("check_in");
-      expect(inRes.isError).toBe(false);
-      expect(inRes.data.openSince).not.toBeNull();
-      expect(inRes.data.sessions.at(-1).workMode).toBe("REMOTE");
-      expect((await call("check_in")).data).toMatch(/already checked in/);
-      expect((await call("get_my_attendance")).data.today.openSince).not.toBeNull();
-
-      const outRes = await call("check_out");
-      expect(outRes.isError).toBe(false);
-      expect(outRes.data.openSince).toBeNull();
-      expect(outRes.data.remoteRequest.status).toBe("PENDING");
-      expect((await call("check_out")).data).toMatch(/not checked in/);
-
       // A weekday at least two weeks out, so it is in the future and a working day (week off is Sat/Sun).
       const day = new Date();
       day.setUTCDate(day.getUTCDate() + 14);
