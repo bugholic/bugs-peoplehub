@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret } from "../secrets";
 import type { EmailSettingsInput } from "../validators";
 import { GMAIL_SMTP, appOrigin, defaultSecure, emailConfig, formatFrom, normalizeAppPassword, trySendEmail, type EmailConfig } from ".";
 import { notificationEmail } from "./templates";
+import { NOTIFICATION_CATALOG, type NotificationType } from "../notification-catalog";
 
 /**
  * Each organization's own email sender (Settings → Email; `EmailSettings` table). Organizations
@@ -36,6 +37,22 @@ const ownRow = async () => db.emailSettings.findUnique({ where: { organizationId
 export async function getEmailSettings() {
   const row = await ownRow();
   return { settings: row ? view(row) : null, platformDefault: emailConfig() !== null };
+}
+
+/** Every action that can send an email, with whether this organization currently sends it. */
+export async function getEmailTypePrefs() {
+  const organizationId = await currentOrganizationId();
+  const org = await dbUnscoped.organization.findUnique({ where: { id: organizationId }, select: { emailDisabledTypes: true } });
+  const disabled = new Set(org?.emailDisabledTypes ?? []);
+  return NOTIFICATION_CATALOG.map((entry) => ({ ...entry, enabled: !disabled.has(entry.type) }));
+}
+
+/** Saves the actions whose email is suppressed (empty = all on). Unknown types are refused by the route schema. */
+export async function saveEmailTypePrefs(disabled: readonly NotificationType[]) {
+  const organizationId = await currentOrganizationId();
+  const unique = [...new Set(disabled)];
+  await dbUnscoped.organization.update({ where: { id: organizationId }, data: { emailDisabledTypes: unique }, select: { id: true } });
+  return getEmailTypePrefs();
 }
 
 /**

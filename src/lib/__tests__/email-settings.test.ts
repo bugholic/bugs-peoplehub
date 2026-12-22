@@ -15,10 +15,12 @@ vi.mock("nodemailer", () => ({ createTransport, default: { createTransport } }))
 
 import { dbUnscoped, runAsOrganization } from "../db";
 import { currentSender } from "../email/settings";
+import { NOTIFICATION_CATALOG } from "../notification-catalog";
 import { notify } from "../notifications";
-import { emailSettingsSchema } from "../validators";
+import { emailSettingsSchema, emailTypesSchema } from "../validators";
 import { DELETE, GET, PUT } from "@/app/api/organization/email/route";
 import { POST as TEST } from "@/app/api/organization/email/test/route";
+import { GET as TYPES_GET, PUT as TYPES_PUT } from "@/app/api/organization/email/types/route";
 
 const ENV_KEYS = ["SECRETS_KEY", "EMAIL_PROVIDER", "SMTP_HOST", "SMTP_USER", "SMTP_PASS", "EMAIL_FROM"] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -36,6 +38,15 @@ describe("emailSettingsSchema", () => {
     expect(emailSettingsSchema.safeParse({ ...GMAIL, smtpHost: "smtp.gmail.com" }).success).toBe(false);
     expect(emailSettingsSchema.safeParse({ provider: "smtp", fromEmail: "hr@acme.com", smtpHost: "http://x/", smtpPort: 587, smtpUser: "u" }).success).toBe(false);
     expect(emailSettingsSchema.safeParse({ provider: "postmark", fromEmail: "hr@acme.com" }).success).toBe(false);
+  });
+});
+
+describe("emailTypesSchema", () => {
+  it("accepts known notification types only and no extra fields", () => {
+    expect(emailTypesSchema.safeParse({ disabled: [] }).success).toBe(true);
+    expect(emailTypesSchema.safeParse({ disabled: ["LEAVE_APPROVED"] }).success).toBe(true);
+    expect(emailTypesSchema.safeParse({ disabled: ["NOPE"] }).success).toBe(false);
+    expect(emailTypesSchema.safeParse({ disabled: ["LEAVE_APPROVED"], extra: 1 }).success).toBe(false);
   });
 });
 
@@ -74,6 +85,8 @@ describe.skipIf(!process.env.DATABASE_URL)("organization email settings (T9, aga
     expect((await GET(new Request("http://x"), ctx)).status).toBe(403);
     expect((await put(GMAIL)).status).toBe(403);
     expect((await TEST(new Request("http://x", { method: "POST" }), ctx)).status).toBe(403);
+    expect((await TYPES_GET(new Request("http://x"), ctx)).status).toBe(403);
+    expect((await TYPES_PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ disabled: [] }) }), ctx)).status).toBe(403);
   });
 
   it("starts unset; a test has nowhere to send from (409)", async () => {
@@ -145,6 +158,35 @@ describe.skipIf(!process.env.DATABASE_URL)("organization email settings (T9, aga
 
     await runAsOrganization(ORG, () => notify([ada], { type: "LEAVE_APPROVED", title: "Again" }));
     expect((await dbUnscoped.emailSettings.findUniqueOrThrow({ where: { organizationId: ORG } })).lastError).toBeNull();
+    await dbUnscoped.notification.deleteMany({ where: { organizationId: ORG } });
+  });
+
+  it("an action turned off on Settings sends no email but still creates the notification", async () => {
+    const ada = (await dbUnscoped.employee.findFirstOrThrow({ where: { organizationId: ORG } })).id;
+    const putTypes = (body: unknown) => TYPES_PUT(new Request("http://x/api/organization/email/types", { method: "PUT", body: JSON.stringify(body) }), ctx);
+
+    const initial = await json(await TYPES_GET(new Request("http://x"), ctx));
+    expect(initial.status).toBe(200);
+    expect(initial.body.types).toHaveLength(NOTIFICATION_CATALOG.length);
+    expect(initial.body.types.every((t: { enabled: boolean }) => t.enabled)).toBe(true);
+
+    const saved = await json(await putTypes({ disabled: ["LEAVE_APPROVED"] }));
+    expect(saved.status).toBe(200);
+    expect(saved.body.types).toMatchObject([
+      { type: "LEAVE_SUBMITTED", enabled: true },
+      { type: "LEAVE_APPROVED", enabled: false },
+    ]);
+
+    sendMail.mockClear();
+    expect(await runAsOrganization(ORG, () => notify([ada], { type: "LEAVE_APPROVED", title: "Muted" }))).toBe(1);
+    expect(sendMail).not.toHaveBeenCalled();
+    expect(await dbUnscoped.notification.count({ where: { organizationId: ORG, type: "LEAVE_APPROVED" } })).toBe(1);
+
+    await runAsOrganization(ORG, () => notify([ada], { type: "LEAVE_SUBMITTED", title: "Still emailed" }));
+    expect(sendMail).toHaveBeenCalledTimes(1);
+
+    expect((await json(await putTypes({ disabled: [] }))).body.types.every((t: { enabled: boolean }) => t.enabled)).toBe(true);
+    expect((await dbUnscoped.organization.findUniqueOrThrow({ where: { id: ORG } })).emailDisabledTypes).toEqual([]);
     await dbUnscoped.notification.deleteMany({ where: { organizationId: ORG } });
   });
 

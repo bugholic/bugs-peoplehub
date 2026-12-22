@@ -5,6 +5,7 @@ import { badRequest } from "./errors";
 import { isPermission } from "./permissions";
 import { normalizePhone } from "./phone";
 import { BLOOD_GROUPS, EMPLOYMENT_TYPES, GENDERS, MARITAL_STATUSES } from "./profile-fields";
+import { NOTIFICATION_TYPES } from "./notification-catalog";
 
 const isoDate = z.string().refine(isIsoDate, "Must be a date in YYYY-MM-DD format");
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be a time in HH:mm format");
@@ -303,6 +304,9 @@ export const emailSettingsSchema = z.discriminatedUnion("provider", [
     .strict(),
 ]);
 export type EmailSettingsInput = z.infer<typeof emailSettingsSchema>;
+
+/** Notification types whose email is turned off for the organization (Settings -> Email). */
+export const emailTypesSchema = z.object({ disabled: z.array(z.enum(NOTIFICATION_TYPES)).max(NOTIFICATION_TYPES.length) }).strict();
 
 export const locationCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),

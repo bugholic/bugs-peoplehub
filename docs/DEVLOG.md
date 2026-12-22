@@ -103,6 +103,7 @@ Journal entry template:
 | D-36 | 2026-12-21 | Company policies are tenant-owned `Policy` rows (`title` + an uploaded PDF stored in the private object bucket at `orgs/{orgId}/policies/{policyId}.pdf`, sniffed as `%PDF-`, max 4 MB like the banner), shown in a Policies card on the dashboard home only, readable/downloadable by every member via `/api/policies/[id]/pdf`; uploading, updating (title and/or replacement PDF) and removing need the new `policies.manage` permission (Clerk org admins hold it automatically, HR preset does not). | One obvious place for the whole company to read policies as official PDFs, with publishing kept with admins and assignable to custom roles like every other permission (D-10). | `prisma/schema.prisma`, `prisma/migrations/20261224010000_policy_pdfs`, `src/lib/policies.ts`, `src/app/api/policies`, `src/lib/permissions.ts`, `src/app/(app)/dashboard/policies-card.tsx` |
 | D-37 | 2026-12-21 | The **check-out location alone** decides a session's final mode: `checkOut()` runs `matchOfficeAt(location)` and `resolveEndedSessionMode(!!office)` returns `OFFICE` inside an office geofence, `REMOTE` outside all of them (or with no location). Only a `REMOTE` ended mode raises/adds to the day's `RemoteWorkRequest` for HR. A remote check-in checked out inside an office becomes `OFFICE` with no remote request. Partly supersedes the check-in-only mode rule in D-04. | HR should review time punched out away from the office even when the person had checked in at an office geofence; an office check-out is just an office check-out. | `src/lib/attendance.ts` (`checkOut`, `resolveEndedSessionMode`), `src/lib/__tests__/attendance.test.ts`, `prisma/schema.prisma` |
 | D-38 | 2026-12-22 | Sessions still open 6 hours after their shift's scheduled end are force-logged-out at **shift end + 6h**, recorded from the **check-in location only**: the session keeps its check-in mode/office and copies its check-in coordinates, so no remote-work request is raised; the log gets `AttendanceLog.autoLogout` (with `autoClosed`) and an `ATTENDANCE_AUTO_LOGGED_OUT` notification. Runs every 5 minutes via `/api/cron/attendance-logout` (`.github/workflows/attendance-auto-logout.yml`, same pattern as D-25) and in the daily job; people without a shift stay on the existing 16h auto-close. A later approved regularization or admin edit clears `autoLogout`. | People forget to check out; after a 6h grace the system closes the day, and since no trustworthy location exists at that time the check-in location is the only defensible one. | `src/lib/jobs/attendance.ts` (`autoLogoutAfterShift`), `src/app/api/cron/attendance-logout`, `.github/workflows/attendance-auto-logout.yml`, `prisma/migrations/20261225000000_attendance_auto_logout` |
+| D-39 | 2026-12-22 | Organizations choose which notification types send emails via an **opt-out list** `Organization.emailDisabledTypes String[] @default([])` (empty = all on), edited on Settings → Emails sent (`GET`/`PUT /api/organization/email/types`, `org.email`). `notify()` always creates the in-app notification; only `emailNotification()` checks the list. Wording lives in `src/lib/notification-catalog.ts` (one entry per `NOTIFICATION_TYPES` value, with group/label/description). Test emails ignore the list. | Admin asked to see every action that sends email and turn off the ones they don't want; an opt-out list keeps existing organizations and tests unchanged (all on by default), and keeping in-app notifications avoids silently losing records. | `src/lib/notification-catalog.ts`, `src/lib/notifications.ts`, `src/lib/email/settings.ts`, `src/app/api/organization/email/types/route.ts`, `src/app/(app)/settings/email-events-setting.tsx`, `prisma/migrations/20261225010000_org_email_types` |
 
 ---
 
@@ -123,6 +124,22 @@ Journal entry template:
 **Verified:** `prisma generate`, `tsc --noEmit`, `eslint` on changed files (0 errors; pre-existing warning in `attendance/page.tsx`), non-DB tests (`punch.test.ts`, `cron-route.test.ts`) 9/9. DB test not run (local `.env` is production Supabase). Mobile untouched, as requested.
 
 **Follow-ups:** apply migration `20261225000000_attendance_auto_logout`; ensure `APP_URL` and `CRON_SECRET` repo secrets exist for the new GitHub Actions workflow (same as shift reminders).
+
+### 2026-12-22: Email sent events — admin toggle
+
+**Changed**
+- **Pick which actions email (user request, web app only):** `Organization.emailDisabledTypes String[] @default([])` (migration `20261225010000_org_email_types`; empty = every notification emails, so existing orgs are unchanged). All 20 notification types now live in `src/lib/notification-catalog.ts` with group, label and description, shared by the server and Settings; `src/lib/notifications.ts` re-exports `NOTIFICATION_TYPES`. `notify()` still creates the in-app notification; `emailNotification()` skips the email when the org's disabled list contains that type (a missing org row means all on). New `GET`/`PUT /api/organization/email/types` (`org.email`, zod `emailTypesSchema` refusing unknown types), `getEmailTypePrefs`/`saveEmailTypePrefs` in `src/lib/email/settings.ts`, and a Settings card `EmailEventsSetting` (`src/app/(app)/settings/email-events-setting.tsx`) after the sender card: checkboxes per action, grouped under Leave / Attendance / Approvals / Shifts, with per-group turn-all and one Save. `sendTestEmail` is unaffected. `openapi/peoplehub.yaml` updated. (D-39)
+- **Tests:** new unit test `notification-catalog.test.ts` (every notification type catalogued once); `email-settings.test.ts` gains `emailTypesSchema` cases and a DB case (disabled type creates the notification but sends no mail; re-enabling resets the list).
+
+**Decisions:** D-39 (new)
+
+**Key files:** `src/lib/notification-catalog.ts`, `src/lib/notifications.ts`, `src/lib/email/settings.ts`, `src/lib/validators.ts`, `src/app/api/organization/email/types/route.ts`, `src/app/(app)/settings/email-events-setting.tsx`, `src/app/(app)/settings/page.tsx`, `prisma/schema.prisma`, `prisma/migrations/20261225010000_org_email_types`, `openapi/peoplehub.yaml`
+
+**Commits:** none yet
+
+**Verified:** `prisma generate`, `tsc --noEmit`, `eslint` on changed files (clean), non-DB vitest for catalog/notifications 3 passed (email-settings DB suite skipped: local `.env` is production Supabase).
+
+**Follow-ups:** apply migration `20261225010000_org_email_types`.
 
 ### 2026-12-21: offline idempotency, year cycle, MCP leave + employee self-service, status-change permission, this log
 
@@ -283,7 +300,34 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_49 commits, last `b99d33a` on 2026-12-21._
+_50 commits, last `e813b98` on 2026-12-22._
+
+### 2026-12-22
+
+- **`e813b98`** Auto-logout sessions 6h after shift end from check-in location _(bugholic, 19:24)_
+  > Why: employees who forget to check out stayed on the clock until the daily 16h auto-close; the team wants a 6-hour grace after shift end, a tagged record, and a check-out that uses the check-in location only.
+  >
+  > How: new autoLogoutAfterShift() job closes open sessions at shift end + 6h (copies check-in coordinates/mode, raises no remote request), sets AttendanceLog.autoLogout + autoClosed, notifies ATTENDANCE_AUTO_LOGGED_OUT; wired to every-5-min /api/cron/attendance-logout via GitHub Actions and the daily job; web monthly log shows Auto-logout; regularization/admin edit clear the tag; migration 20261225000000_attendance_auto_logout; OpenAPI + DEVLOG D-38 updated.
+  <details><summary>16 files</summary>
+
+  - added: `.github/workflows/attendance-auto-logout.yml`
+  - modified: `docs/DEVLOG.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261225000000_attendance_auto_logout/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - added: `src/app/api/cron/attendance-logout/route.ts`
+  - modified: `src/lib/__tests__/attendance-jobs.test.ts`
+  - added: `src/lib/__tests__/attendance-logout-route.test.ts`
+  - modified: `src/lib/__tests__/punch.test.ts`
+  - modified: `src/lib/attendance-admin.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/jobs/attendance.ts`
+  - modified: `src/lib/jobs/daily.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `src/lib/punch.ts`
+
+  </details>
 
 ### 2026-12-21
 

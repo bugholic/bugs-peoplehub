@@ -452,6 +452,9 @@ model Organization {
   // { "MANAGER"?: string[], "EMPLOYEE"?: string[] }. A missing key (or null) = the factory default in
   // src/lib/permissions.ts. ADMIN is never stored: it always holds every permission.
   roleDefaults Json?
+  // Notification types whose email is suppressed (Settings -> Email); from src/lib/notification-catalog.ts.
+  // Empty = every notification is emailed. In-app notifications are always created.
+  emailDisabledTypes String[] @default([])
   createdAt DateTime @default(now())
 }
 
