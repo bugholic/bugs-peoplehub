@@ -59,7 +59,7 @@ async function writeDay(p: Prepared, actorId: string, source: AttendanceEditSour
       if (sameSnapshot(before, after)) return null;
       const session = { checkIn: inAt, checkOut: outAt };
       const metrics = metricsForLog(p.ctx!, { date, checkIn: inAt, workedMinutes: minutes, sessions: [session] });
-      const fields = { checkIn: inAt, checkOut: outAt, workedMinutes: minutes, status: "PRESENT" as const, edited: true, autoClosed: false, workMode: null, ...metrics };
+      const fields = { checkIn: inAt, checkOut: outAt, workedMinutes: minutes, status: "PRESENT" as const, edited: true, autoClosed: false, autoLogout: false, workMode: null, ...metrics };
       let logId: string;
       if (existing) {
         // The edit replaces the day: its sessions, and a remote-work request still waiting on them.

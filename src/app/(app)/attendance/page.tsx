@@ -287,10 +287,16 @@ function MyAttendanceTab() {
                       Edited by admin
                     </span>
                   )}
-                  {d.autoClosed && (
-                    <span className="mt-0.5 block text-[12px] font-medium text-amber-700 dark:text-amber-300" title="You didn't check out; closed by the system. Request a correction if the time is wrong.">
-                      Auto-closed
+                  {d.autoLogout ? (
+                    <span className="mt-0.5 block text-[12px] font-medium text-amber-700 dark:text-amber-300" title="You were still checked in 6 hours after your shift ended, so the system logged you out from your check-in location. Request a correction if the time is wrong.">
+                      Auto-logout
                     </span>
+                  ) : (
+                    d.autoClosed && (
+                      <span className="mt-0.5 block text-[12px] font-medium text-amber-700 dark:text-amber-300" title="You didn't check out; closed by the system. Request a correction if the time is wrong.">
+                        Auto-closed
+                      </span>
+                    )
                   )}
                 </td>
                 <td className="px-5 py-3 tabular-nums text-foreground/80">

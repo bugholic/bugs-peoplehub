@@ -300,6 +300,9 @@ model AttendanceLog {
   regularized      Boolean             @default(false)
   // A session left open was closed by the daily job (src/lib/jobs/attendance.ts), not by the employee.
   autoClosed       Boolean             @default(false)
+  // Force-logged-out 6h after the shift end (src/lib/jobs/attendance.ts#autoLogoutAfterShift); the
+  // check-out is recorded at the deadline from the check-in location. Implies autoClosed.
+  autoLogout       Boolean             @default(false)
   // Set (or last changed) directly by an admin edit or CSV import (AttendanceEdit), not by punches.
   edited           Boolean             @default(false)
   // Summary of the sessions' modes; null for logs created before geofencing, or by regularization

@@ -4,7 +4,7 @@ const ORG = "org_test_attendance_jobs";
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
-import { autoCloseOpenSessions, flagMissingAttendance, previousWorkingDay } from "../jobs/attendance";
+import { autoCloseOpenSessions, autoLogoutAfterShift, flagMissingAttendance, previousWorkingDay } from "../jobs/attendance";
 import { checkIn, getMonth } from "../attendance";
 import { createShift } from "../shifts";
 import { parseIsoDate, zonedTimeToUtc } from "../dates";
@@ -82,6 +82,51 @@ describe.skipIf(!process.env.DATABASE_URL)("attendance jobs (T16, against the DB
   it("leaves a session alone while a check-out can still reach it", async () => {
     await checkIn(ids.present, OFFICE, local(MON, "22:00")); // 13.5h before TUE_LATE_MORNING
     expect(await autoCloseOpenSessions(TUE_LATE_MORNING)).toBe(0);
+  });
+
+  it("force-logs-out sessions 6h after the shift end from the check-in location", async () => {
+    const office = await db.location.findFirstOrThrow({ where: { name: "HQ" } });
+    const [officeEmp, remoteEmp] = await Promise.all(
+      ["autologout", "autologoutremote"].map(async (n) =>
+        db.employee.create({
+          data: {
+            empCode: n,
+            firstName: "Auto",
+            lastName: n,
+            email: `${n}@t.test`,
+            joinDate: parseIsoDate("2025-01-01"),
+            locationId: office.id,
+          },
+        }),
+      ),
+    );
+    const TUE = "2026-11-17";
+    const deadline = local("2026-11-18", "00:00"); // shift ends 18:00 + 6h
+    await checkIn(officeEmp.id, OFFICE, local(TUE, "09:10"));
+    await checkIn(remoteEmp.id, null, local(TUE, "09:30"));
+
+    // Still inside the 6h grace: nothing closes.
+    expect(await autoLogoutAfterShift(local("2026-11-17", "23:59"))).toBe(0);
+    expect(await autoLogoutAfterShift(local("2026-11-18", "00:01"))).toBe(2);
+
+    const officeDay = (await getMonth(officeEmp.id, "2026-11")).find((d) => d.date === TUE)!;
+    expect(officeDay).toMatchObject({ autoLogout: true, autoClosed: true, workMode: "OFFICE", workedMinutes: 890 });
+    expect(officeDay.checkOut).toBe(deadline.toISOString());
+    expect(officeDay.remoteStatus).toBeNull();
+
+    const officeSession = await db.attendanceSession.findFirstOrThrow({
+      where: { attendanceLog: { employeeId: officeEmp.id, date: parseIsoDate(TUE) } },
+    });
+    expect(officeSession).toMatchObject({
+      workMode: "OFFICE",
+      checkOutLatitude: OFFICE.latitude,
+      checkOutLongitude: OFFICE.longitude,
+    });
+
+    const remoteDay = (await getMonth(remoteEmp.id, "2026-11")).find((d) => d.date === TUE)!;
+    expect(remoteDay).toMatchObject({ autoLogout: true, autoClosed: true, workMode: "REMOTE", workedMinutes: 870 });
+    expect(remoteDay.remoteStatus).toBeNull(); // recorded from the check-in location only
+    expect(await titles(officeEmp.id, "ATTENDANCE_AUTO_LOGGED_OUT")).toEqual(["You were logged out automatically on 17 Nov 2026"]);
   });
 
   it("flags only people with nothing on their last working day, once", async () => {

@@ -18,6 +18,8 @@ export type PunchLog = {
   workMode: "OFFICE" | "REMOTE" | null;
   /** Closed by the daily job, not the employee (T16). */
   autoClosed: boolean;
+  /** Force-logged-out 6h after the shift end, from the check-in location. */
+  autoLogout: boolean;
   /** Set directly by an admin edit or import (T17). */
   edited: boolean;
   /** Shift rules (src/lib/shifts.ts); 0 when no shift applies. */

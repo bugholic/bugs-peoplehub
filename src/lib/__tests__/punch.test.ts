@@ -11,6 +11,7 @@ function result(overrides: Partial<PunchResult> & { session?: PunchLog["sessions
     workedMinutes: 540,
     workMode: s.workMode,
     autoClosed: false,
+    autoLogout: false,
     edited: false,
     lateMinutes: 0,
     earlyExitMinutes: 0,

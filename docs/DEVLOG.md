@@ -56,7 +56,7 @@ Journal entry template:
 | Permissions | `src/lib/permissions.ts` (catalog, presets, defaults), custom access roles (`AccessRole`), enforced in every route with `requireSession` / `requirePermission`. Org admins always hold everything. |
 | Plans | `src/lib/plans.ts` (modules + employee cap), `src/lib/subscription.ts`; `route()` in `authz.ts` gates each API path by module. Platform console at `/platform` (`PLATFORM_ADMIN_EMAILS`). |
 | Contract | `openapi/peoplehub.yaml` (keep in step with every route change; `postman spec lint openapi/peoplehub.yaml`), Postman collection in `postman/`. |
-| Jobs | `/api/cron/daily` (Vercel cron, `vercel.json`): escalation, approval reminders, attendance auto-close / missing attendance, idempotency pruning. `/api/cron/shift-reminders` every 5 min from GitHub Actions (`.github/workflows/shift-reminders.yml`). Both need `CRON_SECRET`. |
+| Jobs | `/api/cron/daily` (Vercel cron, `vercel.json`): escalation, approval reminders, attendance auto-logout / auto-close / missing attendance, idempotency pruning. `/api/cron/shift-reminders` and `/api/cron/attendance-logout` every 5 min from GitHub Actions (`.github/workflows/shift-reminders.yml`, `attendance-auto-logout.yml`). All need `CRON_SECRET`. |
 | Tests | Vitest (`npm test`). Unit tests run anywhere; DB tests (`describe.skipIf(!process.env.DATABASE_URL)`) create throwaway orgs. **The local `.env` points at the production database**: run DB tests against a separate database. |
 
 ---
@@ -102,10 +102,27 @@ Journal entry template:
 | D-35 | 2026-12-21 | **No check-in/check-out through MCP**; assistant self-service is leave only (balances, preview, apply, list, withdraw). Supersedes D-31. | An assistant can't supply a verified device location (the model has no GPS; claude.ai reaches `/api/mcp` from Anthropic's servers), so an assistant punch is either unverifiable remote time or spoofable office time. If wanted later: a hand-off link to a page that reads the device location and calls the normal punch routes. | `src/lib/mcp/tools.ts`, `src/lib/mcp/server.ts`, `mcp-route.test.ts` |
 | D-36 | 2026-12-21 | Company policies are tenant-owned `Policy` rows (`title` + an uploaded PDF stored in the private object bucket at `orgs/{orgId}/policies/{policyId}.pdf`, sniffed as `%PDF-`, max 4 MB like the banner), shown in a Policies card on the dashboard home only, readable/downloadable by every member via `/api/policies/[id]/pdf`; uploading, updating (title and/or replacement PDF) and removing need the new `policies.manage` permission (Clerk org admins hold it automatically, HR preset does not). | One obvious place for the whole company to read policies as official PDFs, with publishing kept with admins and assignable to custom roles like every other permission (D-10). | `prisma/schema.prisma`, `prisma/migrations/20261224010000_policy_pdfs`, `src/lib/policies.ts`, `src/app/api/policies`, `src/lib/permissions.ts`, `src/app/(app)/dashboard/policies-card.tsx` |
 | D-37 | 2026-12-21 | The **check-out location alone** decides a session's final mode: `checkOut()` runs `matchOfficeAt(location)` and `resolveEndedSessionMode(!!office)` returns `OFFICE` inside an office geofence, `REMOTE` outside all of them (or with no location). Only a `REMOTE` ended mode raises/adds to the day's `RemoteWorkRequest` for HR. A remote check-in checked out inside an office becomes `OFFICE` with no remote request. Partly supersedes the check-in-only mode rule in D-04. | HR should review time punched out away from the office even when the person had checked in at an office geofence; an office check-out is just an office check-out. | `src/lib/attendance.ts` (`checkOut`, `resolveEndedSessionMode`), `src/lib/__tests__/attendance.test.ts`, `prisma/schema.prisma` |
+| D-38 | 2026-12-22 | Sessions still open 6 hours after their shift's scheduled end are force-logged-out at **shift end + 6h**, recorded from the **check-in location only**: the session keeps its check-in mode/office and copies its check-in coordinates, so no remote-work request is raised; the log gets `AttendanceLog.autoLogout` (with `autoClosed`) and an `ATTENDANCE_AUTO_LOGGED_OUT` notification. Runs every 5 minutes via `/api/cron/attendance-logout` (`.github/workflows/attendance-auto-logout.yml`, same pattern as D-25) and in the daily job; people without a shift stay on the existing 16h auto-close. A later approved regularization or admin edit clears `autoLogout`. | People forget to check out; after a 6h grace the system closes the day, and since no trustworthy location exists at that time the check-in location is the only defensible one. | `src/lib/jobs/attendance.ts` (`autoLogoutAfterShift`), `src/app/api/cron/attendance-logout`, `.github/workflows/attendance-auto-logout.yml`, `prisma/migrations/20261225000000_attendance_auto_logout` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-22: 6-hour auto-logout after shift end
+
+**Changed**
+- **Auto-logout after shift (user request, web app only):** `autoLogoutAfterShift()` in `src/lib/jobs/attendance.ts` closes every open `AttendanceSession` once `shift end + 6h` has passed, recording the check-out at that deadline from the **check-in location only** (copies `checkInLatitude/Longitude/Accuracy`, keeps the check-in `workMode`/`officeLocationId`, raises no `RemoteWorkRequest`). Before, forgotten sessions were only closed by the daily job 16h+ into a later day (office at shift end, remote at check-in with no time). New `AttendanceLog.autoLogout` tag (migration `20261225000000_attendance_auto_logout`, implies `autoClosed`), `ATTENDANCE_AUTO_LOGGED_OUT` notification, monthly log shows "Auto-logout" (web `attendance/page.tsx`) and `serializeLog`/`getMonth`/`PunchLog` carry `autoLogout`. Approved regularization and admin edits clear it. Wired into `runDailyJobs` (fallback) and a new every-5-minutes cron `GET /api/cron/attendance-logout` called by `.github/workflows/attendance-auto-logout.yml`. No-shift employees stay on the existing 16h auto-close. `openapi/peoplehub.yaml` updated. (D-38)
+- **Tests:** new DB test case in `src/lib/__tests__/attendance-jobs.test.ts` (office + remote session, grace boundary, copied check-out location, no remote request); `punch.test.ts` fixture includes `autoLogout`.
+
+**Decisions:** D-38 (new)
+
+**Key files:** `src/lib/jobs/attendance.ts`, `src/lib/jobs/daily.ts`, `src/app/api/cron/attendance-logout/route.ts`, `.github/workflows/attendance-auto-logout.yml`, `src/lib/attendance.ts`, `src/lib/attendance-admin.ts`, `src/lib/punch.ts`, `src/lib/notifications.ts`, `src/app/(app)/attendance/page.tsx`, `prisma/schema.prisma`, `prisma/migrations/20261225000000_attendance_auto_logout`, `openapi/peoplehub.yaml`
+
+**Commits:** none yet
+
+**Verified:** `prisma generate`, `tsc --noEmit`, `eslint` on changed files (0 errors; pre-existing warning in `attendance/page.tsx`), non-DB tests (`punch.test.ts`, `cron-route.test.ts`) 9/9. DB test not run (local `.env` is production Supabase). Mobile untouched, as requested.
+
+**Follow-ups:** apply migration `20261225000000_attendance_auto_logout`; ensure `APP_URL` and `CRON_SECRET` repo secrets exist for the new GitHub Actions workflow (same as shift reminders).
 
 ### 2026-12-21: offline idempotency, year cycle, MCP leave + employee self-service, status-change permission, this log
 
@@ -266,9 +283,20 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_48 commits, last `b3356a9` on 2026-12-21._
+_49 commits, last `b99d33a` on 2026-12-21._
 
 ### 2026-12-21
+
+- **`b99d33a`** updated remote request fix _(bugholic, 23:35)_
+  <details><summary>5 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/lib/__tests__/attendance.test.ts`
+  - modified: `src/lib/attendance.ts`
+
+  </details>
 
 - **`b3356a9`** added policies section _(bugholic, 23:27)_
   <details><summary>17 files</summary>
