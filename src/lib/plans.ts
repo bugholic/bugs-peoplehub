@@ -15,7 +15,7 @@ export const PLAN_MODULES = [
   { key: "leave", label: "Leave", description: "Leave types, balances, requests and approvals." },
   { key: "attendance", label: "Attendance", description: "Check-in/out, regularizations, remote work, reports and shifts." },
   { key: "org_chart", label: "Organization Chart", description: "The reporting hierarchy view." },
-  { key: "settings", label: "Structure & branding", description: "Branding, time zone, week-off, email, calendar and departments/designations." },
+  { key: "settings", label: "Configure PeoplesHub", description: "App configuration (calendar, email, AI assistant) and organization settings (branding, time zone, week-off, year cycle, departments/designations)." },
   { key: "members", label: "Members", description: "Add members to the organization and manage access to AI assistants (MCP)." },
   { key: "roles", label: "Roles & permissions", description: "Custom access roles and permission assignment." },
 ] as const satisfies readonly PlanModuleDef[];

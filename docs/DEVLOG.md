@@ -104,10 +104,26 @@ Journal entry template:
 | D-37 | 2026-12-21 | The **check-out location alone** decides a session's final mode: `checkOut()` runs `matchOfficeAt(location)` and `resolveEndedSessionMode(!!office)` returns `OFFICE` inside an office geofence, `REMOTE` outside all of them (or with no location). Only a `REMOTE` ended mode raises/adds to the day's `RemoteWorkRequest` for HR. A remote check-in checked out inside an office becomes `OFFICE` with no remote request. Partly supersedes the check-in-only mode rule in D-04. | HR should review time punched out away from the office even when the person had checked in at an office geofence; an office check-out is just an office check-out. | `src/lib/attendance.ts` (`checkOut`, `resolveEndedSessionMode`), `src/lib/__tests__/attendance.test.ts`, `prisma/schema.prisma` |
 | D-38 | 2026-12-22 | Sessions still open 6 hours after their shift's scheduled end are force-logged-out at **shift end + 6h**, recorded from the **check-in location only**: the session keeps its check-in mode/office and copies its check-in coordinates, so no remote-work request is raised; the log gets `AttendanceLog.autoLogout` (with `autoClosed`) and an `ATTENDANCE_AUTO_LOGGED_OUT` notification. Runs every 5 minutes via `/api/cron/attendance-logout` (`.github/workflows/attendance-auto-logout.yml`, same pattern as D-25) and in the daily job; people without a shift stay on the existing 16h auto-close. A later approved regularization or admin edit clears `autoLogout`. | People forget to check out; after a 6h grace the system closes the day, and since no trustworthy location exists at that time the check-in location is the only defensible one. | `src/lib/jobs/attendance.ts` (`autoLogoutAfterShift`), `src/app/api/cron/attendance-logout`, `.github/workflows/attendance-auto-logout.yml`, `prisma/migrations/20261225000000_attendance_auto_logout` |
 | D-39 | 2026-12-22 | Organizations choose which notification types send emails via an **opt-out list** `Organization.emailDisabledTypes String[] @default([])` (empty = all on), edited on Settings → Emails sent (`GET`/`PUT /api/organization/email/types`, `org.email`). `notify()` always creates the in-app notification; only `emailNotification()` checks the list. Wording lives in `src/lib/notification-catalog.ts` (one entry per `NOTIFICATION_TYPES` value, with group/label/description). Test emails ignore the list. | Admin asked to see every action that sends email and turn off the ones they don't want; an opt-out list keeps existing organizations and tests unchanged (all on by default), and keeping in-app notifications avoids silently losing records. | `src/lib/notification-catalog.ts`, `src/lib/notifications.ts`, `src/lib/email/settings.ts`, `src/app/api/organization/email/types/route.ts`, `src/app/(app)/settings/email-events-setting.tsx`, `prisma/migrations/20261225010000_org_email_types` |
+| D-40 | 2026-12-22 | Replace the mixed `/settings` ("Structure & branding") and `/organization-management` admin pages with two focused pages: `/configure-peopleshub` ("Configure PeoplesHub") for app-level settings (Google Calendar, email notifications, email events, AI assistant/MCP) and `/organization-management` ("Organization management") for organization settings (org details, banner, time zone, weekly off, year cycle, departments, designations). Both are gated by plan module `settings`; `/organization-management` needs `org.structure` (HR keeps access) and shows the admin-only org profile form only to ADMIN. `/settings` redirects to `/configure-peopleshub`. | The two pages overlapped and mixed organization settings with PeopleHub app configuration; the plan module and `org.structure` labels still said "Structure & branding". | `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `next.config.ts` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-22: Split settings into Configure PeoplesHub and Organization management
+
+**Changed**
+- **Removed "Structure & branding" and the mixed Organization management page (user request, main branch only):** deleted `src/app/(app)/settings/page.tsx` and moved its cards into two pages. New `/configure-peopleshub` ("Configure PeoplesHub") holds app-level settings: Google Calendar (`calendar-setting.tsx`), Email notifications (`email-setting.tsx`), Email events (`email-events-setting.tsx`) and AI assistant/MCP (`ai-assistant.tsx`). `/organization-management` ("Organization management") now holds the organization-related settings: `OrgProfileForm` (admin only), `BannerUpload`, `TimeZoneSetting`, `WeekOffSetting`, `YearCycleSetting`, and Departments/Designations `NameList`. Both pages are under the `settings` plan module; `/organization-management` now requires `org.structure` so HR keeps access (previously ADMIN-only) while the org profile form still renders only for ADMIN. Sidebar labels/icons and `LINK_MODULE` updated; `plans.ts` module label is "Configure PeoplesHub"; `org.structure` permission label is "Manage organization settings". A `next.config.ts` redirect sends `/settings` to `/configure-peopleshub`; the test-email link and `docs/MCP.md` point to the new page. (D-40)
+
+**Decisions:** D-40 (new)
+
+**Key files:** `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `src/lib/email/settings.ts`, `next.config.ts`, `docs/MCP.md`
+
+**Commits:** none yet
+
+**Verified:** `next typegen`, `tsc --noEmit`, `eslint src` (0 errors; pre-existing unused-disable warning in `attendance/page.tsx`), `npm test` (192 passed, 130 DB tests skipped).
+
+**Follow-ups:** none.
 
 ### 2026-12-22: 6-hour auto-logout after shift end
 
@@ -300,9 +316,28 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_50 commits, last `e813b98` on 2026-12-22._
+_51 commits, last `d5ba5a0` on 2026-12-22._
 
 ### 2026-12-22
+
+- **`d5ba5a0`** Let org admins choose which actions send email _(bugholic, 19:39)_
+  <details><summary>13 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261225010000_org_email_types/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `src/app/(app)/settings/email-events-setting.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - added: `src/app/api/organization/email/types/route.ts`
+  - modified: `src/lib/__tests__/email-settings.test.ts`
+  - added: `src/lib/__tests__/notification-catalog.test.ts`
+  - modified: `src/lib/email/settings.ts`
+  - added: `src/lib/notification-catalog.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
 
 - **`e813b98`** Auto-logout sessions 6h after shift end from check-in location _(bugholic, 19:24)_
   > Why: employees who forget to check out stayed on the clock until the daily 16h auto-close; the team wants a 6-hour grace after shift end, a tagged record, and a check-out that uses the check-in location only.
