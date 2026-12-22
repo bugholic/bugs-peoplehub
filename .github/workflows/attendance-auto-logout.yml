@@ -1,0 +1,26 @@
+name: Attendance auto-logout
+
+# Vercel Hobby only allows daily crons, so this triggers the endpoint instead.
+# Requires repo secrets: APP_URL (e.g. https://your-app.vercel.app, no trailing slash) and CRON_SECRET.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: attendance-auto-logout
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/cron/attendance-logout
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/attendance-logout"

@@ -211,7 +211,7 @@ components:
         id: { type: string }
         type:
           type: string
-          enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, BALANCE_ADJUSTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_MISSING, ATTENDANCE_EDITED, LEAVE_REVOKED, SHIFT_STARTING, SHIFT_ENDING]
+          enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, BALANCE_ADJUSTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, LEAVE_REVOKED, SHIFT_STARTING, SHIFT_ENDING]
         title: { type: string }
         body: { type: string, nullable: true }
         link: { type: string, nullable: true, description: "App path to open" }
@@ -284,6 +284,7 @@ components:
         overtimeMinutes: { type: integer, description: "Worked minutes beyond the shift length (all worked time on a weekend or holiday)" }
         regularized: { type: boolean }
         autoClosed: { type: boolean, description: "A session left open was closed by the daily job (at the shift end for office sessions, else at check-in with no time)" }
+        autoLogout: { type: boolean, description: "Force-logged-out 6 hours after the shift end, recorded from the check-in location; implies autoClosed" }
         edited: { type: boolean, description: "Set directly by an administrator (edit or CSV import); see /api/attendance/edits" }
         leaveType: { type: string, nullable: true }
         workMode: { $ref: "#/components/schemas/DayWorkMode" }
@@ -323,6 +324,7 @@ components:
       type: object
       properties:
         autoClosed: { type: boolean, description: "Closed by the daily job, not the employee" }
+        autoLogout: { type: boolean, description: "Force-logged-out 6 hours after the shift end, from the check-in location" }
         edited: { type: boolean, description: "Set directly by an administrator" }
         id: { type: string }
         date: { type: string, format: date }
@@ -670,7 +672,7 @@ paths:
     get:
       tags: [Jobs]
       summary: Run the daily jobs for every organization (scheduler only)
-      description: "Called by Vercel Cron (vercel.json, weekdays 03:30 UTC = 09:00 IST). Requires `Authorization: Bearer <CRON_SECRET>`. Per organization, in order: approval escalation (requests waiting on a deactivated approver are re-routed; requests undecided for APPROVAL_ESCALATION_DAYS, default 3, move one level up the reporting line, finally to the HR queue), then the pending-approval digest (requests at least 12h old; nobody reminded twice within 20h), then attendance housekeeping: sessions still open 16h+ into a later day are closed (office: at the shift end; remote or no shift: at check-in, no time) and flagged autoClosed, and people with no check-in, leave or pending correction on their last working day get an ATTENDANCE_MISSING notification (once)."
+      description: "Called by Vercel Cron (vercel.json, weekdays 03:30 UTC = 09:00 IST). Requires `Authorization: Bearer <CRON_SECRET>`. Per organization, in order: approval escalation (requests waiting on a deactivated approver are re-routed; requests undecided for APPROVAL_ESCALATION_DAYS, default 3, move one level up the reporting line, finally to the HR queue), then the pending-approval digest (requests at least 12h old; nobody reminded twice within 20h), then attendance housekeeping: sessions still open 6h past the shift end are force-logged-out (at shift end + 6h, from the check-in location, flagged autoLogout), sessions still open 16h+ into a later day are closed (office: at the shift end; remote or no shift: at check-in, no time) and flagged autoClosed, and people with no check-in, leave or pending correction on their last working day get an ATTENDANCE_MISSING notification (once)."
       security: []
       parameters:
         - { name: Authorization, in: header, required: true, schema: { type: string }, description: "Bearer <CRON_SECRET>" }
@@ -694,8 +696,36 @@ paths:
                             repaired: { type: integer }
                             escalated: { type: integer }
                             reminded: { type: integer }
+                            autoLoggedOut: { type: integer, description: "Sessions force-logged-out 6h past the shift end" }
                             autoClosed: { type: integer }
                             missing: { type: integer, description: "ATTENDANCE_MISSING notifications sent" }
+                        error: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { description: "CRON_SECRET not configured" }
+
+  /api/cron/attendance-logout:
+    get:
+      tags: [Jobs]
+      summary: Force-logout sessions still open 6 hours after the shift end (scheduler only)
+      description: "Called every 5 minutes by .github/workflows/attendance-auto-logout.yml (Vercel Hobby only allows daily crons). Requires `Authorization: Bearer <CRON_SECRET>`. Per organization, closes every session still open 6 hours after its shift's scheduled end at shift end + 6h, from the check-in location only (the check-in mode/office and coordinates are kept, so no remote-work request is raised), tags the log autoLogout/autoClosed, recomputes shift metrics and notifies the employee (ATTENDANCE_AUTO_LOGGED_OUT). Employees without a shift are left to the daily auto-close."
+      security: []
+      parameters:
+        - { name: Authorization, in: header, required: true, schema: { type: string }, description: "Bearer <CRON_SECRET>" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        organizationId: { type: string }
+                        result: { type: integer, description: "Sessions force-logged-out" }
                         error: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { description: "CRON_SECRET not configured" }

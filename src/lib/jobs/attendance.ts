@@ -8,6 +8,7 @@ import { MAX_OVERNIGHT_MS, workedMinutes } from "../attendance";
 
 /**
  * Daily attendance housekeeping (docs/TODO.md T16), run per organization by the cron:
+ *  - autoLogoutAfterShift: sessions still open 6h after the shift end are force-logged-out, and flagged.
  *  - autoCloseOpenSessions: sessions nobody checked out of are closed, and flagged.
  *  - flagMissingAttendance: people with nothing recorded on their last working day are told.
  * Absence itself is derived on read (src/lib/attendance.ts#deriveDayStatus), so nothing is
@@ -22,6 +23,88 @@ function memo<T>(fn: (key: string) => Promise<T>) {
     if (!cache.has(key)) cache.set(key, fn(key));
     return cache.get(key)!;
   };
+}
+
+/** Grace after a shift's scheduled end before an open session is force-logged-out (6 hours). */
+export const AUTO_LOGOUT_GRACE_MINUTES = 6 * 60;
+
+/**
+ * Force-logs-out sessions still open `AUTO_LOGOUT_GRACE_MINUTES` after their shift's scheduled end.
+ * The check-out is recorded at the deadline (shift end + grace) from the check-in location only:
+ * the session keeps its check-in mode/office and copies its check-in coordinates, so an office
+ * session stays office and no remote-work request is raised. The log is tagged `autoLogout` (and
+ * `autoClosed`) and the employee is asked to correct it. Employees without a shift are left to
+ * autoCloseOpenSessions. Meant to run every few minutes (see /api/cron/attendance-logout).
+ */
+export async function autoLogoutAfterShift(now = new Date()): Promise<number> {
+  const open = await db.attendanceSession.findMany({
+    where: { checkOut: null },
+    select: {
+      id: true,
+      checkIn: true,
+      attendanceLogId: true,
+      checkInLatitude: true,
+      checkInLongitude: true,
+      checkInAccuracy: true,
+      attendanceLog: { select: { employeeId: true, date: true } },
+    },
+  });
+  const tzOf = memo(employeeTimeZone);
+  let closed = 0;
+
+  for (const s of open) {
+    const { employeeId, date } = s.attendanceLog;
+    const iso = toIsoDate(date);
+    const tz = await tzOf(employeeId);
+    const ctx = await shiftContext(employeeId, date, date, tz);
+    if (!ctx.shift) continue; // no shift: autoCloseOpenSessions handles the forgotten session
+    const { end } = shiftWindow(ctx.shift, iso, tz);
+    const closeAt = new Date(end.getTime() + AUTO_LOGOUT_GRACE_MINUTES * 60_000);
+    if (closeAt > now || closeAt <= s.checkIn) continue;
+
+    const done = await db.$transaction(
+      async (tx) => {
+        // Guarded on still-open, in case the employee checked out meanwhile. The check-out is
+        // recorded from the check-in location only: copy its fix, leave the session's mode/office.
+        const { count } = await tx.attendanceSession.updateMany({
+          where: { id: s.id, checkOut: null },
+          data: {
+            checkOut: closeAt,
+            checkOutLatitude: s.checkInLatitude,
+            checkOutLongitude: s.checkInLongitude,
+            checkOutAccuracy: s.checkInAccuracy,
+          },
+        });
+        if (count === 0) return false;
+        const log = await tx.attendanceLog.findUniqueOrThrow({
+          where: { id: s.attendanceLogId },
+          include: { sessions: { select: { checkIn: true, checkOut: true } } },
+        });
+        const worked = log.workedMinutes + workedMinutes(s.checkIn, closeAt);
+        await tx.attendanceLog.update({
+          where: { id: log.id },
+          data: {
+            workedMinutes: worked,
+            checkOut: log.checkOut && log.checkOut > closeAt ? log.checkOut : closeAt,
+            autoClosed: true,
+            autoLogout: true,
+            ...metricsForLog(ctx, { ...log, workedMinutes: worked }),
+          },
+        });
+        return true;
+      },
+      { timeout: 15_000 },
+    );
+    if (!done) continue;
+    closed++;
+    await notify([employeeId], {
+      type: "ATTENDANCE_AUTO_LOGGED_OUT",
+      title: `You were logged out automatically on ${formatDate(iso)}`,
+      body: `Your shift ended at ${formatTime(end, tz)} and you were still checked in ${AUTO_LOGOUT_GRACE_MINUTES / 60} hours later, so we logged you out at ${formatTime(closeAt, tz)} from your check-in location. Request a correction if that's wrong.`,
+      link: MY_ATTENDANCE,
+    });
+  }
+  return closed;
 }
 
 /**
