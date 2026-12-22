@@ -527,6 +527,34 @@ components:
             password: { type: string, writeOnly: true }
       discriminator:
         propertyName: provider
+    EmailTypePref:
+      type: object
+      description: One action that can send an email, with whether the organization currently sends it.
+      required: [type, group, label, description, enabled]
+      properties:
+        type: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING] }
+        group: { type: string, enum: [Leave, Attendance, Approvals, Shifts] }
+        label: { type: string, description: "Human wording shown on Settings -> Email" }
+        description: { type: string }
+        enabled: { type: boolean, description: "False = the action still creates in-app notifications but sends no email" }
+    EmailTypesResponse:
+      type: object
+      required: [types]
+      properties:
+        types:
+          type: array
+          items: { $ref: "#/components/schemas/EmailTypePref" }
+    EmailTypesInput:
+      type: object
+      additionalProperties: false
+      required: [disabled]
+      properties:
+        disabled:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: Notification types whose email is turned off; empty = every email on.
+          items: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING] }
     OfficeLocation:
       type: object
       properties:
@@ -933,6 +961,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /api/organization/email/types:
+    get:
+      tags: [Auth]
+      summary: The actions that can send an email, with their on/off state (org.email)
+      description: In-app notifications are always created; the organization's email switches only suppress emails for the selected actions.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTypesResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Auth]
+      summary: Choose which actions send an email (org.email)
+      description: Replaces the disabled list. An empty list turns every email back on. Does not affect the test email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTypesInput" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTypesResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/employees:
     get:

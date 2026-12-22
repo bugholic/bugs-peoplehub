@@ -7,6 +7,7 @@ import { WeekOffSetting } from "./week-off-setting";
 import { YearCycleSetting } from "./year-cycle-setting";
 import { AiAssistantSetting } from "./ai-assistant";
 import { EmailSetting } from "./email-setting";
+import { EmailEventsSetting } from "./email-events-setting";
 import { CalendarSetting } from "./calendar-setting";
 
 export default async function SettingsPage() {
@@ -19,7 +20,12 @@ export default async function SettingsPage() {
       <WeekOffSetting />
       <YearCycleSetting />
       <CalendarSetting />
-      {can(session, "org.email") && <EmailSetting />}
+      {can(session, "org.email") && (
+        <>
+          <EmailSetting />
+          <EmailEventsSetting />
+        </>
+      )}
       {can(session, "org.mcp") && <AiAssistantSetting />}
       <div className="grid gap-6 lg:grid-cols-2">
         <NameList title="Departments" endpoint="/api/departments" />

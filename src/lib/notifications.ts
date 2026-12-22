@@ -4,36 +4,19 @@ import { currentOrganizationId, db, dbUnscoped } from "./db";
 import { appOrigin, trySendEmail, type EmailMessage } from "./email";
 import { currentSender, recordEmailOutcome } from "./email/settings";
 import { notificationEmail } from "./email/templates";
+import type { NotificationType } from "./notification-catalog";
+import { NOTIFICATION_TYPES } from "./notification-catalog";
+
+export { NOTIFICATION_TYPES };
+export type { NotificationType };
 
 /**
  * In-app notifications. `notify()` is the single entry point that domain code calls;
- * it also emails each one with the organization's sender (Settings → Email, else the server
- * default; src/lib/email/settings.ts, T9).
+ * it also emails each one with the organization's sender (Settings -> Email, else the server
+ * default; src/lib/email/settings.ts, T9). Each organization can turn the email off per
+ * notification type (Settings -> Email -> Emails sent; Organization.emailDisabledTypes).
  * Expo push (docs/TODO.md F4) will hook in the same place.
  */
-export const NOTIFICATION_TYPES = [
-  "LEAVE_SUBMITTED",
-  "LEAVE_APPROVED",
-  "LEAVE_REJECTED",
-  "LEAVE_CANCELLED",
-  "LEAVE_REVOKED",
-  "REGULARIZATION_SUBMITTED",
-  "REGULARIZATION_APPROVED",
-  "REGULARIZATION_REJECTED",
-  "REMOTE_SUBMITTED",
-  "REMOTE_APPROVED",
-  "REMOTE_REJECTED",
-  "BALANCE_ADJUSTED",
-  "APPROVALS_PENDING",
-  "APPROVAL_ASSIGNED",
-  "ATTENDANCE_AUTO_CLOSED",
-  "ATTENDANCE_AUTO_LOGGED_OUT",
-  "ATTENDANCE_MISSING",
-  "ATTENDANCE_EDITED",
-  "SHIFT_STARTING",
-  "SHIFT_ENDING",
-] as const;
-export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export type NotifyInput = {
   type: NotificationType;
@@ -94,6 +77,11 @@ async function emailNotification(recipients: readonly string[], n: NotifyInput) 
   try {
     const sender = await currentSender();
     if (!sender) return;
+    // Per-organization email switches (Settings -> Email): an action turned off still creates
+    // the in-app notification above, but sends no email. A missing org row means all are on.
+    const organizationId = await currentOrganizationId();
+    const org = await dbUnscoped.organization.findUnique({ where: { id: organizationId }, select: { emailDisabledTypes: true } });
+    if (org?.emailDisabledTypes.includes(n.type)) return;
     const messages = await notificationEmails(recipients, n);
     if (messages.length === 0) return;
     // Sequential: Gmail SMTP throttles bursts, and these are a handful per event.
