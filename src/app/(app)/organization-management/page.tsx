@@ -9,10 +9,8 @@ import { NameList } from "./name-list";
 
 export default async function OrganizationManagementPage() {
   const session = await requirePagePermission("org.structure");
-  return (
+  const settings = (
     <>
-      <PageHeader title="Organization management" description="Your organization's details, branding, time zone, weekly off, year cycle, and the departments and designations your employees are assigned to." />
-      {session.role === "ADMIN" && <OrgProfileForm plan={session.plan.planName} />}
       <BannerUpload />
       <TimeZoneSetting />
       <WeekOffSetting />
@@ -21,6 +19,12 @@ export default async function OrganizationManagementPage() {
         <NameList title="Departments" endpoint="/api/departments" />
         <NameList title="Designations" endpoint="/api/designations" />
       </div>
+    </>
+  );
+  return (
+    <>
+      <PageHeader title="Organization management" description="Your organization's details, branding, time zone, weekly off, year cycle, and the departments and designations your employees are assigned to." />
+      {session.role === "ADMIN" ? <OrgProfileForm plan={session.plan.planName}>{settings}</OrgProfileForm> : settings}
     </>
   );
 }
