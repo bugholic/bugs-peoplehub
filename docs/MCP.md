@@ -46,7 +46,7 @@ Not done yet for the dev instance (`renewed-hawk-2097`): its authorization-serve
 
 ## Connecting a client
 
-The URL and step-by-step guides (Claude, Claude Code, ChatGPT, Cursor, VS Code, other clients, access/security notes, troubleshooting) are on **Settings -> Organization structure -> AI assistant connection** (`src/app/(app)/settings/ai-assistant.tsx`), below Email notifications. The card is shown only with the `org.mcp` permission.
+The URL and step-by-step guides (Claude, Claude Code, ChatGPT, Cursor, VS Code, other clients, access/security notes, troubleshooting) are on **Configure PeoplesHub -> AI assistant connection** (`src/app/(app)/configure-peopleshub/ai-assistant.tsx`), below Email notifications. The card is shown only with the `org.mcp` permission.
 
 - Claude (web/desktop): Settings -> Connectors -> Add custom connector -> paste `https://<host>/api/mcp` -> sign in. Claude's servers must be able to reach the URL, so use a deployed URL or a tunnel, not localhost.
 - Claude Code: `claude mcp add --transport http peoplehub https://<host>/api/mcp`, then `/mcp` to sign in.

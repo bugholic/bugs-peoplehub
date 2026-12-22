@@ -46,7 +46,7 @@ const LINK_MODULE: Record<string, ModuleKey> = {
   "/org-chart": "org_chart",
   "/leave": "leave",
   "/attendance": "attendance",
-  "/settings": "settings",
+  "/configure-peopleshub": "settings",
   "/organization": "members",
   "/organization-management": "settings",
   "/roles": "roles",
@@ -55,10 +55,10 @@ const LINK_MODULE: Record<string, ModuleKey> = {
 // Shown only to people allowed to use them (pages and APIs enforce it too; this just hides the links).
 // `perm: "ADMIN"` = Clerk org admins only.
 const ADMIN_LINKS: (NavLink & { perm: Permission | "ADMIN" })[] = [
-  { href: "/settings", label: "Structure & branding", icon: Building2, perm: "org.structure" },
+  { href: "/organization-management", label: "Organization management", icon: Building2, perm: "org.structure" },
   { href: "/organization", label: "Members", icon: UserRound, perm: "org.members" },
   { href: "/roles", label: "Roles & permissions", icon: Shield, perm: "ADMIN" },
-  { href: "/organization-management", label: "Organization management", icon: Settings2, perm: "ADMIN" },
+  { href: "/configure-peopleshub", label: "Configure PeoplesHub", icon: Settings2, perm: "org.structure" },
 ];
 
 const ROLE_LABEL = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee" } as const;
