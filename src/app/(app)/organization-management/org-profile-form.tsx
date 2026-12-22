@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { Alert, Button, Card, CardTitle, Field, Input } from "@/components/ui";
 
 type Org = { name: string; empPrefix: string; createdAt: string };
 
-/** Organization name (editable, synced to Clerk) plus read-only identity facts. */
-export function OrgProfileForm({ plan }: { plan: string }) {
+/** Organization name (editable, synced to Clerk) plus read-only identity facts rendered below `children`. */
+export function OrgProfileForm({ plan, children }: { plan: string; children?: ReactNode }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +55,8 @@ export function OrgProfileForm({ plan }: { plan: string }) {
         {error && <div className="mt-4"><Alert>{error}</Alert></div>}
         {message && <div className="mt-4"><Alert kind="success">{message}</Alert></div>}
       </Card>
+
+      {children}
 
       {org && (
         <Card className="max-w-3xl">
