@@ -121,9 +121,31 @@ Journal entry template:
 | D-53 | 2026-12-23 | Post-login loading shows a full-screen `DeskSetupScreen` (person walks in, monitor/keyboard/plant appear, screen lights up) instead of the app structure/spinner: root `loading.tsx` is the Suspense fallback for server loads and returns `null` on auth routes; the dashboard's client data-load returns the overlay variant, which covers the already-mounted shell. | User asked not to show structure while login data loads and not to show the loader on the login screen; the root fallback keeps the shell unrendered during server wait, the dashboard overlay covers it during client fetch. | `src/components/office-scene.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css` |
 | D-54 | 2026-12-23 | **No skeleton placeholders**: `Spinner` (in `src/components/ui.tsx`) is now an animated loader — dual counter-spinning rings, pulsing centre dot and three bouncing dots — still exported under the same name for every existing call site. Leave balance skeleton tiles in `(app)/leave/page.tsx` → `<Spinner />`; removed the last `Skeleton` import from `ui.tsx`. | User asked to replace all skeleton loading with animated loaders; keeping the `Spinner` export avoids touching ~26 call sites. | `src/components/ui.tsx`, `src/app/(app)/leave/page.tsx` |
 
+| D-55 | 2026-12-24 | API request helpers are memoised through an `AsyncLocalStorage` map (`src/lib/request-memo.ts`: `withRequestMemo()`, `memo()`), and `route()` wraps every handler in `withRequestMemo()`. `readIdentity`, `resolve` and timezone/org settings helpers remain wrapped in React `cache()`, which covers Server Components; outside a React render `memo()` is the actual single-call cache. | React `cache()` does not memoise inside Next 16 Route Handlers: a probe calling a cached function twice returned two calls because no React dispatcher is active. Without ALS each tenant query's `activeOrgId()` re-ran `getRequestIdentity()` (`auth.api.getSession()` + `Member` lookup), and each route re-resolved the session, multiplying DB round trips per page load. | `src/lib/request-memo.ts`, `src/lib/authz.ts` (`route`, `resolve`), `src/lib/request-auth.ts`, `src/lib/timezone.ts`, `src/lib/access-roles.ts` |
+| D-56 | 2026-12-24 | Added Employee composite indexes `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` (`prisma/migrations/20261226030000_employee_tenant_indexes`). | Directory, lookups, department presence and direct-report queries filter on these tenant-scoped columns; the only prior Employee index was `organizationId`. | `prisma/schema.prisma`, `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql` |
+
 ---
 
 ## 3. Daily journal
+
+### 2026-12-24: Request-scoped auth memo, batched attendance report and Employee indexes
+
+**Changed**
+- **Per-request memo (`src/lib/request-memo.ts`, new):** before, React `cache()` was a no-op in Next 16 Route Handlers (probe route returned `{"a":1,"b":2,"calls":2}`), so every tenant-scoped Prisma op awaited `activeOrgId()` and re-resolved its own session/identity; `route()` also re-ran `resolve()` for the plan gate and handlers. Now `route()` (`src/lib/authz.ts`) runs inside `withRequestMemo()` backed by `AsyncLocalStorage`, and `readIdentity` (`request-auth.ts`), `resolve` (`authz.ts`) and the timezone/org-settings lookups (`timezone.ts`) use `memo()`. RSC still relies on the surrounding React `cache()` wrapper (no ALS store → plain call). Failed promises are evicted so errors aren't replayed. (D-55)
+- **Org settings (`src/lib/timezone.ts`, `access-roles.ts`):** `organizationTimeZone`, `organizationWeekOff`, `organizationYearStart`, `currentCycleYear`, `locationWeekOff`, `employeeTimeZone`, `employeeWeekOff` and `organizationRoleDefaults` now share one `organizationSettings()` row read (`timeZone`, `weekOff`, `yearStartMonth`, `roleDefaults`) per request/employee, instead of repeatedly querying `Organization`/`Location`/`Employee`.
+- **Attendance report (`src/lib/attendance.ts`, `src/app/api/attendance/report/route.ts`):** `getMonth()` now reads the employee once (location timeZone + weekOff) and issues its month queries in parallel; extracted row shaping into pure `monthRows()`. Added `getMonthSummaries(ids, ym)` which fetches employees, logs, leaves, holidays, org timezone and week-off in one batch and summarizes per employee, replacing the report's per-employee `getMonth()` fan-out (~6–8 queries each).
+- **Indexes (`prisma/schema.prisma`, new migration `20261226030000_employee_tenant_indexes`):** `Employee` gets composite indexes on `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)`. (D-56)
+- **Attendance day rows (`src/app/(app)/attendance/page.tsx`):** the month table rendered API order (oldest first); it now sorts a copy by `date` descending so the newest day is at the top (today's lookup still uses the unsorted `days`).
+
+**Decisions:** D-55 (new), D-56 (new)
+
+**Key files:** `src/lib/request-memo.ts`, `src/lib/authz.ts`, `src/lib/request-auth.ts`, `src/lib/timezone.ts`, `src/lib/access-roles.ts`, `src/lib/attendance.ts`, `src/app/api/attendance/report/route.ts`, `src/lib/__tests__/request-memo.test.ts`, `prisma/schema.prisma`, `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql`
+
+**Commits:** none yet
+
+**Verified:** `npx tsc --noEmit` clean (cleared stale `.next/dev/types` referencing removed probe route); `npm run lint` 0 errors / 5 pre-existing warnings; `npm test` 201 passed, 133 skipped (DB-gated tests skipped); targeted run of `request-memo.test.ts`, `attendance.test.ts`, `timezone.test.ts` 30 passed, 3 skipped; `npx prisma validate` valid. No DB queries or app/browser timings run; production not touched.
+
+**Follow-ups:** apply migration `20261226030000_employee_tenant_indexes` with `npx prisma migrate deploy` on deploy; measure real screen latency on a remote DB; remaining uncommitted WIP in `select-org`, `api/me`, `organization-choices` is unrelated to this change.
 
 ### 2026-12-23: Animated loaders replace skeleton placeholders
 
@@ -425,9 +447,22 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_61 commits, last `996360e` on 2026-12-23._
+_62 commits, last `f56aeb3` on 2026-12-23._
 
 ### 2026-12-23
+
+- **`f56aeb3`** added animations for loading _(bugholic, 23:43)_
+  <details><summary>7 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+  - modified: `src/app/(app)/leave/page.tsx`
+  - modified: `src/app/globals.css`
+  - added: `src/app/loading.tsx`
+  - modified: `src/components/office-scene.tsx`
+  - modified: `src/components/ui.tsx`
+
+  </details>
 
 - **`996360e`** fixed design _(bugholic, 23:37)_
   <details><summary>2 files</summary>

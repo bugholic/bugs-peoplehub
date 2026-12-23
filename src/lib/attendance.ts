@@ -6,7 +6,7 @@ import { addDays, eachDay, isWeekend, monthRange, parseIsoDate, toIsoDate, today
 import { FLAG_HISTORY, locationFlags, matchOffice } from "./geo";
 import { holidaySet } from "./leave";
 import { metricsForLog, shiftContext, type Credit } from "./shifts";
-import { employeeTimeZone, locationWeekOff } from "./timezone";
+import { employeeTimeZone, organizationTimeZone, organizationWeekOff } from "./timezone";
 
 export type PunchLocation = { latitude: number; longitude: number; accuracy?: number };
 
@@ -380,24 +380,28 @@ export async function getToday(employeeId: string, now = new Date()) {
   return db.attendanceLog.findUnique({ where: { employeeId_date: { employeeId, date } } });
 }
 
-/** One row per day of the month, with derived status. */
-export async function getMonth(employeeId: string, ym: string, opts: { includeFlags?: boolean } = {}) {
-  const { start, end } = monthRange(ym);
-  const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { locationId: true } });
-  if (!employee) throw notFound("Employee");
-  const [logs, holidays, weekOff, leaves] = await Promise.all([
-    db.attendanceLog.findMany({
-      where: { employeeId, date: { gte: start, lte: end } },
-      include: { sessions: sessionInclude, remoteRequest: { select: { status: true } } },
-    }),
-    holidaySet(employee.locationId, start, end),
-    locationWeekOff(employee.locationId),
-    db.leaveRequest.findMany({
-      where: { employeeId, status: "APPROVED", fromDate: { lte: end }, toDate: { gte: start } },
-      include: { leaveType: { select: { name: true } } },
-    }),
-  ]);
-  const today = todayIso(new Date(), await employeeTimeZone(employeeId));
+const monthLeaveInclude = { leaveType: { select: { name: true } } } satisfies Prisma.LeaveRequestInclude;
+type MonthLeave = Prisma.LeaveRequestGetPayload<{ include: typeof monthLeaveInclude }>;
+
+function monthRows({
+  start,
+  end,
+  today,
+  weekOff,
+  holidays,
+  logs,
+  leaves,
+  includeFlags,
+}: {
+  start: Date;
+  end: Date;
+  today: string;
+  weekOff: string;
+  holidays: Set<string>;
+  logs: LogWithRefs[];
+  leaves: MonthLeave[];
+  includeFlags: boolean;
+}) {
   const leaveByDay = new Map<string, { kind: "FULL" | "HALF"; type: string }>();
   for (const l of leaves) {
     for (const d of eachDay(l.fromDate, l.toDate)) {
@@ -437,9 +441,117 @@ export async function getMonth(employeeId: string, ym: string, opts: { includeFl
       openSince: (log && openSession(log.sessions)?.checkIn.toISOString()) ?? null,
       sessions: log?.sessions.map(serializeSession) ?? [],
       // Only for someone reviewing another employee; the employee isn't shown their own flags.
-      locationFlags: opts.includeFlags ? [...new Set(log?.sessions.flatMap((x) => x.locationFlags) ?? [])] : [],
+      locationFlags: includeFlags ? [...new Set(log?.sessions.flatMap((x) => x.locationFlags) ?? [])] : [],
     };
   });
+}
+
+/** One row per day of the month, with derived status. */
+export async function getMonth(employeeId: string, ym: string, opts: { includeFlags?: boolean } = {}) {
+  const { start, end } = monthRange(ym);
+  const employee = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: { locationId: true, location: { select: { timeZone: true, weekOff: true } } },
+  });
+  if (!employee) throw notFound("Employee");
+  const [logs, holidays, weekOff, leaves, timeZone] = await Promise.all([
+    db.attendanceLog.findMany({
+      where: { employeeId, date: { gte: start, lte: end } },
+      include: logInclude,
+    }),
+    holidaySet(employee.locationId, start, end),
+    employee.location?.weekOff ?? organizationWeekOff(),
+    db.leaveRequest.findMany({
+      where: { employeeId, status: "APPROVED", fromDate: { lte: end }, toDate: { gte: start } },
+      include: monthLeaveInclude,
+    }),
+    employee.location?.timeZone ?? organizationTimeZone(),
+  ]);
+  return monthRows({
+    start,
+    end,
+    today: todayIso(new Date(), timeZone),
+    weekOff,
+    holidays,
+    logs,
+    leaves,
+    includeFlags: !!opts.includeFlags,
+  });
+}
+
+/**
+ * Summaries for many employees in one month in a fixed number of queries (the team report),
+ * instead of one getMonth round of queries per employee.
+ */
+export async function getMonthSummaries(employeeIds: readonly string[], ym: string) {
+  const { start, end } = monthRange(ym);
+  const result = new Map<string, ReturnType<typeof summarize>>();
+  if (employeeIds.length === 0) return result;
+  const employees = await db.employee.findMany({
+    where: { id: { in: [...employeeIds] } },
+    select: { id: true, locationId: true, location: { select: { timeZone: true, weekOff: true } } },
+  });
+  if (employees.length === 0) return result;
+  const ids = employees.map((e) => e.id);
+  const locationIds = [...new Set(employees.map((e) => e.locationId).filter((id): id is string => !!id))];
+  const [logs, leaves, holidayRows, orgTz, orgWeekOff] = await Promise.all([
+    db.attendanceLog.findMany({ where: { employeeId: { in: ids }, date: { gte: start, lte: end } }, include: logInclude }),
+    db.leaveRequest.findMany({
+      where: { employeeId: { in: ids }, status: "APPROVED", fromDate: { lte: end }, toDate: { gte: start } },
+      include: monthLeaveInclude,
+    }),
+    db.holiday.findMany({
+      where: {
+        date: { gte: start, lte: end },
+        OR: [{ locationId: null }, ...(locationIds.length ? [{ locationId: { in: locationIds } }] : [])],
+      },
+      select: { date: true, locationId: true },
+    }),
+    organizationTimeZone(),
+    organizationWeekOff(),
+  ]);
+  const logsByEmployee = new Map<string, LogWithRefs[]>();
+  for (const log of logs) {
+    const list = logsByEmployee.get(log.employeeId);
+    if (list) list.push(log);
+    else logsByEmployee.set(log.employeeId, [log]);
+  }
+  const leavesByEmployee = new Map<string, MonthLeave[]>();
+  for (const leave of leaves) {
+    const list = leavesByEmployee.get(leave.employeeId);
+    if (list) list.push(leave);
+    else leavesByEmployee.set(leave.employeeId, [leave]);
+  }
+  const globalHolidays = new Set<string>();
+  const holidaysByLocation = new Map<string, Set<string>>();
+  for (const h of holidayRows) {
+    const iso = toIsoDate(h.date);
+    if (!h.locationId) globalHolidays.add(iso);
+    else {
+      const set = holidaysByLocation.get(h.locationId);
+      if (set) set.add(iso);
+      else holidaysByLocation.set(h.locationId, new Set([iso]));
+    }
+  }
+  const now = new Date();
+  for (const e of employees) {
+    const holidays = new Set<string>([
+      ...globalHolidays,
+      ...(e.locationId ? (holidaysByLocation.get(e.locationId) ?? []) : []),
+    ]);
+    const rows = monthRows({
+      start,
+      end,
+      today: todayIso(now, e.location?.timeZone ?? orgTz),
+      weekOff: e.location?.weekOff ?? orgWeekOff,
+      holidays,
+      logs: logsByEmployee.get(e.id) ?? [],
+      leaves: leavesByEmployee.get(e.id) ?? [],
+      includeFlags: false,
+    });
+    result.set(e.id, summarize(rows));
+  }
+  return result;
 }
 
 export function summarize(days: Awaited<ReturnType<typeof getMonth>>) {

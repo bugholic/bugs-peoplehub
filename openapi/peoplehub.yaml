@@ -37,12 +37,12 @@ components:
       type: apiKey
       in: cookie
       name: better-auth.session_token
-      description: Better Auth web session (`__Secure-` prefixed over HTTPS). The active organization is stored on the session.
+      description: Better Auth session (`__Secure-` prefixed over HTTPS), sent by browsers and by the mobile app as a Cookie header. The active organization is stored on the session.
     mobileBearer:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Clerk session token, accepted only until the mobile app moves to Better Auth.
+      description: Clerk session token. Deprecated, accepted only for mobile app versions released before the move to Better Auth.
   schemas:
     CalendarEvent:
       type: object
@@ -989,6 +989,7 @@ paths:
                   organization:
                     type: object
                     properties:
+                      name: { type: string, nullable: true }
                       bannerUrl: { type: string, nullable: true }
                       timeZone: { type: string }
                       yearStartMonth: { type: integer, minimum: 1, maximum: 12 }
@@ -1001,6 +1002,46 @@ paths:
                       label: { type: string, example: "2026–27" }
                       from: { type: string, format: date }
                       to: { type: string, format: date }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/me/organizations:
+    post:
+      tags: [Auth]
+      summary: Organizations the caller can open
+      description: >-
+        Needs a signed-in user but no active organization. First joins the caller to every organization that claimed their
+        verified email domain (hence POST), then lists memberships and pending invitations. Activate one with
+        POST /api/auth/organization/set-active, or accept an invitation with POST /api/auth/organization/accept-invitation.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizations, invitations, joined]
+                properties:
+                  organizations:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, role]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE] }
+                  invitations:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, organizationName]
+                      properties:
+                        id: { type: string }
+                        organizationName: { type: string }
+                  joined:
+                    type: array
+                    description: Ids of organizations joined by email domain in this call.
+                    items: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /api/organization:

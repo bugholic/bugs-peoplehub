@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { verifyToken } from "@clerk/backend";
 import { auth } from "./auth";
 import { dbUnscoped } from "./prisma";
+import { memo } from "./request-memo";
 
 export type RequestUser = {
   id: string;
@@ -160,11 +161,13 @@ async function mobileIdentity(requestHeaders: Headers): Promise<RequestIdentity 
   };
 }
 
-const readIdentity = cache(async (): Promise<RequestIdentity | null> => {
-  const requestHeaders = await readHeaders();
-  if (!requestHeaders) return null;
-  return (await webIdentity(requestHeaders)) ?? (await mobileIdentity(requestHeaders));
-});
+const readIdentity = cache((): Promise<RequestIdentity | null> =>
+  memo("request-identity", async () => {
+    const requestHeaders = await readHeaders();
+    if (!requestHeaders) return null;
+    return (await webIdentity(requestHeaders)) ?? (await mobileIdentity(requestHeaders));
+  }),
+);
 
 /**
  * Resolves the caller from either a Better Auth browser cookie session or a

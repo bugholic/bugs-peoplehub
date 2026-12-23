@@ -145,6 +145,9 @@ model Employee {
   @@unique([organizationId, email])
   @@unique([organizationId, clerkUserId])
   @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, departmentId, status])
+  @@index([organizationId, reportingManagerId, status])
 }
 
 model LeaveType {

@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { jwt, organization } from "better-auth/plugins";
+import { expo } from "@better-auth/expo";
 import { mcp } from "@better-auth/mcp";
 import type { AccessControl, Role } from "better-auth/plugins/access";
 import { defaultAc } from "better-auth/plugins/organization/access";
@@ -67,7 +68,8 @@ const secret = process.env.BETTER_AUTH_SECRET ?? process.env.SESSION_SECRET;
 
 export const auth = betterAuth({
   baseURL,
-  trustedOrigins: previewOrigins,
+  // peoplehub:// is the mobile app's scheme (mobile/app.json): OAuth callbacks return to it.
+  trustedOrigins: [...previewOrigins, "peoplehub://"],
   // The jwt plugin's session-token endpoint isn't used; OAuth tokens come from /oauth2/token.
   disabledPaths: ["/token"],
   ...(secret ? { secret } : {}),
@@ -199,6 +201,8 @@ export const auth = betterAuth({
       clientRegistrationDefaultApplicationType: "infer",
       clientRegistrationDefaultScopes: ["openid", "offline_access", ...MCP_SCOPES],
     }),
+    // Mobile app: accepts its expo-origin header and hands the session cookie back through the deep link.
+    expo(),
     // Must stay last: writes Set-Cookie from server actions.
     nextCookies(),
   ],

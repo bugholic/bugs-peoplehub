@@ -1,5 +1,12 @@
 # Work log (STAR)
 
+## 2026-12-24: Removed repeated auth and settings queries from API route handlers
+
+- **Situation:** Screens fetched several API routes whose handlers depended on tenant-scoped Prisma queries. Each tenant query awaited `activeOrgId()`, which re-ran `getRequestIdentity()` (`auth.api.getSession()` plus `Member` lookup), and Redis-style assumptions about React `cache()` memoising across calls turned out false for Route Handlers in Next.js 16. A temporary probe route calling a `cache()`-wrapped function twice returned `{"a":1,"b":2,"calls":2}`.
+- **Task:** Resolve identity, session, role and organization settings once per API request without breaking Server Component caching, batch the attendance team report's per-employee queries, add tenant-scoped Employee indexes, and do not touch the production database.
+- **Action:** Added `src/lib/request-memo.ts` using `AsyncLocalStorage` (`withRequestMemo`, `memo` with rejection eviction), wrapped `route()` in it, and applied `memo()` inside `cache()` wrappers for `readIdentity`, `resolve` and timezone/org-settings helpers. Consolidated org settings reads, refactored `getMonth` with shared pure `monthRows()`, added batched `getMonthSummaries()` for `/api/attendance/report`, added three composite `Employee` indexes with migration `20261226030000_employee_tenant_indexes`, and wrote `request-memo.test.ts`.
+- **Result:** `npx tsc --noEmit` clean, `npm run lint` 0 errors (5 existing warnings), `npm test` 201 passed / 133 skipped (DB-gated), targeted memo/attendance/timezone run 30 passed / 3 skipped, `npx prisma validate` valid. No production DB access and no live latency measurement.
+
 ## 2026-12-23: Replaced Clerk with Better Auth in the web app and API
 
 - **Situation:** Users, organizations, roles, Google tokens and MCP OAuth all lived in Clerk. The web app had to move to Better Auth while the Expo app stayed on Clerk.
