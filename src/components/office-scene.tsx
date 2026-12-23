@@ -98,6 +98,66 @@ export function CommuterStreet() {
 }
 
 /**
+ * Full-screen "setting up the desk" animation shown while the signed-in data loads.
+ * A person walks in, the monitor and plant pop onto the desk and the screen lights up on a loop.
+ * Pass `overlay` to cover the app shell (sidebar/header) on top of the page.
+ */
+export function DeskSetupScreen({ overlay = false }: { overlay?: boolean }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={
+        overlay
+          ? "desk-setup-screen fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-background/95 px-6 backdrop-blur-2xl"
+          : "desk-setup-screen flex min-h-screen w-full flex-1 flex-col items-center justify-center gap-4 px-6"
+      }
+    >
+      <svg viewBox="0 0 340 190" className="h-auto w-full max-w-md text-foreground" aria-hidden>
+        <line x1="20" y1="168" x2="320" y2="168" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+
+        {/* chair */}
+        <g stroke="currentColor" strokeOpacity="0.45" strokeWidth="4" strokeLinecap="round" fill="none">
+          <path d="M112 112 V138 H136" />
+          <path d="M124 140 V160 M114 163 L124 158 L134 163" />
+        </g>
+
+        {/* desk */}
+        <g fill="currentColor">
+          <rect x="150" y="118" width="162" height="7" rx="2" fillOpacity="0.65" />
+          <rect x="158" y="125" width="5" height="43" fillOpacity="0.35" />
+          <rect x="299" y="125" width="5" height="43" fillOpacity="0.35" />
+        </g>
+
+        {/* items that appear as the desk is set up */}
+        <g className="setup-monitor">
+          <rect x="190" y="78" width="78" height="40" rx="3" fill="currentColor" fillOpacity="0.6" />
+          <rect x="194" y="82" width="70" height="32" rx="2" className="setup-screen" fill="#1f2233" />
+          <rect x="225" y="118" width="8" height="4" fill="currentColor" fillOpacity="0.45" />
+          <rect x="206" y="115" width="46" height="3" rx="1.5" fill="currentColor" fillOpacity="0.45" />
+        </g>
+        <g className="setup-plant">
+          <rect x="278" y="109" width="10" height="9" rx="1.5" fill="var(--marigold)" />
+          <path d="M283 109 q-8 -14 0 -22 q8 8 0 22z" fill="#10b981" />
+        </g>
+        <g className="setup-keyboard">
+          <rect x="160" y="114" width="26" height="4" rx="1.5" fill="currentColor" fillOpacity="0.45" />
+          <rect x="262" y="112" width="8" height="6" rx="1.5" fill="currentColor" fillOpacity="0.5" />
+        </g>
+
+        {/* person walks in to set up the desk */}
+        <g className="setup-person">
+          <g transform="translate(48 68) scale(1.02)">
+            <Walker coat="var(--primary)" />
+          </g>
+        </g>
+      </svg>
+      <p className="text-sm font-medium text-muted-foreground">Setting up your desk…</p>
+    </div>
+  );
+}
+
+/**
  * An office desk for the check-in card. Empty until `seated`; then someone walks in, sits down and starts
  * typing. On check-out they get up and walk away. Furniture takes the surrounding text colour.
  * `screen` is shown on the monitor, which lights up while they're there.

@@ -19,7 +19,6 @@ import { Badge as UiBadge } from "@/components/ui/badge";
 import { Avatar as UiAvatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Alert as UiAlert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs as UiTabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Table as UiTable, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -221,12 +220,20 @@ export function EmptyState({ children, hint, align = "center" }: { children: Rea
   );
 }
 
-export function Spinner() {
+export function Spinner({ className }: { className?: string }) {
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Loading">
-      {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-16 rounded-xl" style={{ opacity: 1 - i * 0.25 }} />
-      ))}
+    <div role="status" aria-busy="true" aria-label="Loading" className={cn("flex flex-col items-center justify-center gap-3 py-10", className)}>
+      <div aria-hidden className="relative flex size-14 items-center justify-center">
+        <span className="absolute inset-0 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
+        <span className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-b-sky-400 [animation-direction:reverse] [animation-duration:2.2s]" />
+        <span className="size-2.5 animate-pulse rounded-full bg-primary" />
+      </div>
+      <div aria-hidden className="flex items-center gap-1.5">
+        <span className="size-1.5 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.3s]" />
+        <span className="size-1.5 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.15s]" />
+        <span className="size-1.5 animate-bounce rounded-full bg-primary/70" />
+      </div>
+      <span className="text-xs font-medium text-muted-foreground">Loading…</span>
     </div>
   );
 }
