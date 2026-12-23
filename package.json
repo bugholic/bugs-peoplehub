@@ -10,7 +10,6 @@
     "start": "next start",
     "lint": "eslint",
     "db:seed": "tsx prisma/seed.ts",
-    "auth:import": "tsx scripts/import-clerk.ts",
     "email:test": "tsx scripts/send-test-email.ts",
     "test": "vitest run",
     "devlog": "node scripts/devlog.mjs"

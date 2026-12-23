@@ -97,7 +97,7 @@ const resolve = cache(async (): Promise<Resolved> => {
 });
 
 /**
- * A session established by something other than a Clerk browser/mobile session token, today
+ * A session established by something other than the web session cookie or mobile token, today
  * the MCP endpoint (src/lib/mcp), which verifies an OAuth access token and resolves the
  * organization and employee itself. While bound, getSession()/requireSession() return it and the
  * tenant-scoped db is bound to its organization, so route handlers run unchanged as that person.
@@ -168,7 +168,7 @@ export async function requirePermission(...perms: Permission[]): Promise<Session
 
 export const can = (s: Session, p: Permission) => s.permissions.includes(p);
 
-/** Clerk org admin: the only tier that can manage roles (so nobody can grant themselves more access). */
+/** Organization admin: the only tier that can manage roles (so nobody can grant themselves more access). */
 export const isAdmin = (s: Session) => s.role === "ADMIN";
 
 /** True when `employeeId` reports directly to the session user. */

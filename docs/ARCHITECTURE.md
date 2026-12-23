@@ -16,13 +16,13 @@
 
 ## API routes
 
-`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, `organization/*` (profile, members, invitations, domain, banner, email), calendar, platform, cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
+`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, `organization/*` (profile, members, invitations, domain, banner, email), calendar, `platform/*` (overview, plans, subscriptions, organization deletion and admins: `src/lib/platform-organizations.ts`), cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
 
 ## Database
 
 `prisma/schema.prisma`.
 
-- Tenant tables carry `organizationId`.
+- Tenant tables carry `organizationId`, without a foreign key to `Organization`. A new one must be added to `deleteOrganization()` (a test enforces it).
 - Platform: `Organization` (also the Better Auth organization), `Plan`, `Subscription`, `SubscriptionEvent`.
 - Identity: `User`, `Session`, `Account`, `Verification`, `Member`, `Invitation`.
 - OAuth for MCP: `Jwks`, `OauthClient`, `OauthResource`, `OauthClientResource`, `OauthRefreshToken`, `OauthAccessToken`, `OauthConsent`, `OauthClientAssertion`.

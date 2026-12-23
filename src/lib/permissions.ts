@@ -148,31 +148,31 @@ export function parseRoleDefaults(json: unknown): RoleDefaults {
 }
 
 /** What a built-in role grants before an admin changes it. */
-export function factoryDefaultPermissions(clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE"): Permission[] {
-  if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
-  if (clerkRole === "MANAGER") return preset("manager");
+export function factoryDefaultPermissions(orgRole: "ADMIN" | "MANAGER" | "EMPLOYEE"): Permission[] {
+  if (orgRole === "ADMIN") return ALL_PERMISSIONS;
+  if (orgRole === "MANAGER") return preset("manager");
   return preset("employee");
 }
 
 /**
- * Permissions for someone with no custom role assigned, from their Clerk org role: the
+ * Permissions for someone with no custom role assigned, from their organization role: the
  * organization's own list for that role when it has set one, else the factory default.
  */
-export function defaultPermissions(clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE", overrides: RoleDefaults = {}): Permission[] {
-  if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
-  return overrides[clerkRole] ?? factoryDefaultPermissions(clerkRole);
+export function defaultPermissions(orgRole: "ADMIN" | "MANAGER" | "EMPLOYEE", overrides: RoleDefaults = {}): Permission[] {
+  if (orgRole === "ADMIN") return ALL_PERMISSIONS;
+  return overrides[orgRole] ?? factoryDefaultPermissions(orgRole);
 }
 
 /**
- * Effective permissions for a member: Clerk org admins always hold everything (so an org
+ * Effective permissions for a member: organization admins always hold everything (so an org
  * can never lock itself out); otherwise a custom access role's list, else their built-in
  * role's default (the organization's override, if any).
  */
 export function effectivePermissions(
-  clerkRole: "ADMIN" | "MANAGER" | "EMPLOYEE",
+  orgRole: "ADMIN" | "MANAGER" | "EMPLOYEE",
   accessRolePermissions: readonly string[] | null | undefined,
   overrides: RoleDefaults = {},
 ): Permission[] {
-  if (clerkRole === "ADMIN") return ALL_PERMISSIONS;
-  return accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(clerkRole, overrides);
+  if (orgRole === "ADMIN") return ALL_PERMISSIONS;
+  return accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(orgRole, overrides);
 }

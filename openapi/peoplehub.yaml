@@ -14,6 +14,7 @@ tags:
   - name: Notifications
   - name: Policies
   - name: Jobs
+  - name: Platform
 
 components:
   parameters:
@@ -764,6 +765,85 @@ paths:
       responses:
         "200": { description: Revoked }
         "404": { description: No pending invitation with that id }
+
+  /api/platform/organizations/{organizationId}:
+    parameters:
+      - { name: organizationId, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Platform]
+      summary: Permanently delete an organization with all its data and files (platform admins). User accounts are kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmName]
+              properties:
+                confirmName: { type: string, maxLength: 200, description: "The organization's exact name" }
+      responses:
+        "200":
+          description: "Deleted. filesDeleted=false means the data is gone but some stored files remain."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  filesDeleted: { type: boolean }
+        "400": { description: NAME_MISMATCH }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not a platform admin }
+        "404": { description: Organization not found }
+        "422": { description: VALIDATION_ERROR }
+
+  /api/platform/organizations/{organizationId}/admins:
+    parameters:
+      - { name: organizationId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Platform]
+      summary: An organization's admins and pending admin invitations (platform admins)
+      responses:
+        "200": { description: "{ admins: [{ userId, name, email, isOwner }], invitations: [{ id, email, url }] }" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not a platform admin }
+        "404": { description: Organization not found }
+    post:
+      tags: [Platform]
+      summary: Make someone an organization admin by email (platform admins)
+      description: "A member is promoted, a verified account is added, anyone else is invited (a pending invitation for a lower role is upgraded and sent again)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200": { description: "{ outcome: promoted | added } or { outcome: invited, invitation: { id, email, role, url, emailSent } }" }
+        "400": { description: WEB_SIGN_IN_REQUIRED }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "Not a platform admin, or PLAN_LIMIT_REACHED" }
+        "404": { description: Organization not found }
+        "409": { description: "ALREADY_ADMIN, ALREADY_INVITED or ALREADY_MEMBER" }
+        "422": { description: VALIDATION_ERROR }
+    delete:
+      tags: [Platform]
+      summary: Make an admin a regular member, or revoke a pending admin invitation (platform admins). Pass one of the two ids.
+      parameters:
+        - { name: userId, in: query, schema: { type: string } }
+        - { name: invitationId, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+        "400": { description: MISSING_ID }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not a platform admin }
+        "404": { description: "Organization, admin or invitation not found" }
+        "409": { description: "OWNER or LAST_ADMIN" }
 
   /api/notifications:
     get:

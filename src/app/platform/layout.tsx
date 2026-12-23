@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
  * Shell for the vendor's platform console. Deliberately separate from (app): it needs a signed-in
- * Clerk user but no organization or employee record.
+ * user but no organization or employee record.
  */
 export default async function PlatformLayout({ children }: { children: ReactNode }) {
   const admin = await requirePlatformAdminPage();

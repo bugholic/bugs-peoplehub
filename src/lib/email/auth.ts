@@ -50,6 +50,7 @@ export async function sendPasswordReset({ to, name, url }: { to: string; name?: 
   );
 }
 
+/** False when there is no sender or delivery failed (sendEmail never throws). */
 export async function sendOrganizationInvitation({
   to,
   inviterName,
@@ -62,12 +63,12 @@ export async function sendOrganizationInvitation({
   organizationId: string;
   organizationName: string;
   invitationId: string;
-}) {
+}): Promise<boolean> {
   const url = `${authBaseUrl()}/accept-invitation/${encodeURIComponent(invitationId)}`;
   const org = escapeHtml(organizationName);
   const inviter = escapeHtml(inviterName);
   const config = await organizationEmailConfig(organizationId);
-  await sendEmail(
+  return sendEmail(
     {
       to,
       subject: `${inviterName} invited you to ${organizationName} on PeopleHub`,

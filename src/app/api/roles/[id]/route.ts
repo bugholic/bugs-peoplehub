@@ -26,7 +26,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   return NextResponse.json(serializeAccessRole(role));
 });
 
-/** Members holding the role fall back to their Clerk org role's default permissions (FK is ON DELETE SET NULL). */
+/** Members holding the role fall back to their organization role's default permissions (FK is ON DELETE SET NULL). */
 export const DELETE = route<Ctx>(async (_req, { params }) => {
   await requireSession("ADMIN");
   const { id } = await params;

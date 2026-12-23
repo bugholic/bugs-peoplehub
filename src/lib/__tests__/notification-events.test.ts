@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_notification_events";
-// Clerk: active org for the scoped client, and org memberships (u_hr is an org admin).
+// Active org for the scoped client, and org memberships (u_hr is an org admin).
 vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { deleteUsers, seedMembers } from "./seed-org";

@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 /** Private Supabase Storage bucket (create it in the dashboard: Storage -> New bucket, public off). */
 export const BUCKET = process.env.SUPABASE_STORAGE_BUCKET ?? "assets";
@@ -19,6 +19,9 @@ const s3 =
     },
   });
 if (process.env.NODE_ENV !== "production") globalForS3.s3 = s3;
+
+/** Everything an organization stores lives under this prefix. */
+export const organizationPrefix = (organizationId: string) => `orgs/${organizationId}/`;
 
 /** Tenant-prefixed so one org's objects can never be addressed with another org's id. */
 export const photoKey = (organizationId: string, employeeId: string) =>
@@ -58,4 +61,17 @@ export async function getObject(key: string) {
 
 export async function deleteObject(key: string) {
   await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+}
+
+/** Deletes every object under `prefix`, which must end in "/" so "orgs/a/" can never match "orgs/ab/…". */
+export async function deleteObjectsWithPrefix(prefix: string) {
+  if (!/^orgs\/[^/]+\/$/.test(prefix)) throw new Error(`Refusing to delete prefix "${prefix}"`);
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const page = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents ?? []) if (o.Key) keys.push(o.Key);
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  for (let i = 0; i < keys.length; i += 20) await Promise.all(keys.slice(i, i + 20).map(deleteObject));
 }

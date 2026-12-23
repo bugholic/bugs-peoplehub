@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, CardTitle, EmptyState, Field, Input, Select
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
+import { AdminsDialog, DeleteOrganizationDialog } from "./organization-dialogs";
 
 type Plan = {
   id: string;
@@ -82,6 +83,8 @@ export function PlatformConsole() {
   const [notice, setNotice] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [managing, setManaging] = useState<Org | null>(null);
+  const [adminsOf, setAdminsOf] = useState<Org | null>(null);
+  const [deleting, setDeleting] = useState<Org | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -136,9 +139,9 @@ export function PlatformConsole() {
             <p className="text-[13px] text-muted-foreground">{filtered.length} of {data.organizations.length} organizations</p>
           </div>
           {filtered.length === 0 ? (
-            <EmptyState hint="Organizations appear here as soon as they exist in Clerk.">No organizations match</EmptyState>
+            <EmptyState hint="Organizations appear here as soon as they are created.">No organizations match</EmptyState>
           ) : (
-            <Table head={["Organization", "Plan", "Status", "Renews / expires", "Employees", ""]} minWidth={860}>
+            <Table head={["Organization", "Plan", "Status", "Renews / expires", "Employees", ""]} minWidth={980}>
               {filtered.map((o) => {
                 const badge = statusLabel(o);
                 return (
@@ -157,9 +160,17 @@ export function PlatformConsole() {
                       {o.subscription?.maxEmployees != null && <span className="text-muted-foreground"> / {o.subscription.maxEmployees}</span>}
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <Button size="sm" variant="secondary" onClick={() => setManaging(o)}>
-                        Manage
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => setManaging(o)}>
+                          Manage
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => setAdminsOf(o)}>
+                          Admins
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-rose-600 dark:text-rose-400" onClick={() => setDeleting(o)} aria-label={`Delete ${o.name}`}>
+                          Delete
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -180,6 +191,18 @@ export function PlatformConsole() {
             setManaging(null);
             setNotice(text);
             invalidateApiCache();
+            await load();
+          }}
+        />
+      )}
+      {adminsOf && <AdminsDialog org={adminsOf} onClose={() => setAdminsOf(null)} />}
+      {deleting && (
+        <DeleteOrganizationDialog
+          org={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={async (text) => {
+            setDeleting(null);
+            setNotice(text);
             await load();
           }}
         />

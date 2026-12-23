@@ -365,6 +365,12 @@ export const addMemberSchema = z.object({
   role: z.enum(["ADMIN", "MANAGER", "EMPLOYEE"]).default("EMPLOYEE"),
 });
 
+/** Platform console: assign an organization admin by email. */
+export const assignAdminSchema = z.object({ email: z.string().trim().pipe(z.email()) }).strict();
+
+/** Platform console: the organization's name, retyped to confirm its deletion. */
+export const deleteOrganizationSchema = z.object({ confirmName: z.string().max(200) }).strict();
+
 export const accessRoleSchema = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().max(200).nullable().optional(),

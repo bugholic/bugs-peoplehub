@@ -58,7 +58,7 @@ const PLATFORM_MODELS = new Set([
 
 /**
  * Tenant-scoped client. Every model carries `organizationId`; this extension
- * reads the active Clerk org on each query, ANDs it into every read/update/delete
+ * reads the active organization on each query, ANDs it into every read/update/delete
  * filter and stamps it on every create, so a missing `where` clause can't leak
  * another organization's rows and a missing active org fails closed.
  *
