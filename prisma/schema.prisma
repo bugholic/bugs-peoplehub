@@ -424,38 +424,145 @@ model AccessRole {
 }
 
 /**
- * One row per Clerk organization that has used the app. Holds the employee-code prefix
- * (fixed when first created, so renaming the org never changes existing codes) and the
- * atomic serial counter. Not tenant-scoped: `id` is the Clerk org id.
+ * One row per organization that has used the app. Shared by the app and Better Auth's
+ * organization plugin (schema.organization.modelName = "Organization"). Holds the
+ * employee-code prefix (fixed when first created, so renaming the org never changes
+ * existing codes) and the atomic serial counter. Not tenant-scoped: `id` is the org id.
  */
 model Organization {
-  id        String   @id
-  name      String
-  empPrefix String
-  empSerial Int      @default(0)
+  id                 String       @id
+  name               String
+  slug               String       @unique @default(dbgenerated("(gen_random_uuid())::text"))
+  logo               String?
+  metadata           String?
+  empPrefix          String       @default("")
+  empSerial          Int          @default(0)
   // Company banner on profile headers; served by /api/organization/banner (?v= busts cache). null = default art.
-  bannerUrl String?
+  bannerUrl          String?
   // IANA zone for "today", punches, shifts and times shown (src/lib/timezone.ts); a location can override it.
-  timeZone  String   @default("Asia/Kolkata")
+  timeZone           String       @default("Asia/Kolkata")
   // Week-off pattern (src/lib/week-off.ts): "0,6" = every Sunday and Saturday; a location can override it.
-  weekOff   String   @default("0,6")
+  weekOff            String       @default("0,6")
   // Org-wide switch for the optional Google Calendar card on the home screen (src/lib/calendar.ts).
   // Off: nobody is asked and Google is never called; each person's Employee.calendarOptIn is kept for when it's back on.
-  calendarEnabled Boolean @default(true)
+  calendarEnabled    Boolean      @default(true)
   // First month (1-12) of the company's year cycle (src/lib/year-cycle.ts): 1 = January-December, 4 = April-March.
   // Leave balances, proration, carry-forward and holiday lists follow it; a year N means the cycle that starts in year N.
-  yearStartMonth Int @default(1)
+  yearStartMonth     Int          @default(1)
   // Company email domain (lowercase, e.g. "acme.com"). Anyone signing in with a verified address on it is added to this
   // org as a member (src/lib/domain-join.ts); also scopes the "Add an existing user" picker. Unique: one org per domain.
-  emailDomain String? @unique
+  emailDomain        String?      @unique
   // The organization's own permissions for the built-in MANAGER / EMPLOYEE roles, edited on /roles:
   // { "MANAGER"?: string[], "EMPLOYEE"?: string[] }. A missing key (or null) = the factory default in
   // src/lib/permissions.ts. ADMIN is never stored: it always holds every permission.
-  roleDefaults Json?
+  roleDefaults       Json?
   // Notification types whose email is suppressed (Settings -> Email); from src/lib/notification-catalog.ts.
   // Empty = every notification is emailed. In-app notifications are always created.
-  emailDisabledTypes String[] @default([])
-  createdAt DateTime @default(now())
+  emailDisabledTypes String[]     @default([])
+  members            Member[]
+  invitations        Invitation[]
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @default(now()) @updatedAt
+}
+
+/**
+ * Better Auth auth tables. Not tenant-scoped: identity spans organizations, so
+ * request code must use dbUnscoped (PLATFORM_MODELS in src/lib/db.ts enforces this).
+ */
+model User {
+  id                 String              @id
+  name               String
+  email              String              @unique
+  emailVerified      Boolean             @default(false)
+  image              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  sessions           Session[]
+  accounts           Account[]
+  members            Member[]
+  invitations        Invitation[]
+  oauthClients       OauthClient[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens  OauthAccessToken[]
+  oauthConsents      OauthConsent[]
+}
+
+model Session {
+  id                   String              @id
+  expiresAt            DateTime
+  token                String              @unique
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  ipAddress            String?
+  userAgent            String?
+  userId               String
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId String?
+  oauthRefreshTokens   OauthRefreshToken[]
+  oauthAccessTokens    OauthAccessToken[]
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model Member {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String
+  status         String       @default("pending")
+  teamId         String?
+  inviterId      String
+  inviter        User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([email])
+  @@index([inviterId])
 }
 
 /**
@@ -585,21 +692,21 @@ enum SubscriptionEventType {
  * (null = unlimited). Managed from the platform console (/platform), never from an org.
  */
 model Plan {
-  id           String         @id @default(cuid())
+  id            String         @id @default(cuid())
   // Stable machine name ("trial", "starter", ...); the trial plan is found by this.
-  slug         String         @unique
-  name         String
-  description  String?
-  price        Decimal        @default(0) @db.Decimal(10, 2)
-  currency     String         @default("INR")
-  durationDays Int            @default(30)
-  modules      String[]
-  maxEmployees Int?
-  active       Boolean        @default(true)
-  sortOrder    Int            @default(0)
+  slug          String         @unique
+  name          String
+  description   String?
+  price         Decimal        @default(0) @db.Decimal(10, 2)
+  currency      String         @default("INR")
+  durationDays  Int            @default(30)
+  modules       String[]
+  maxEmployees  Int?
+  active        Boolean        @default(true)
+  sortOrder     Int            @default(0)
   subscriptions Subscription[]
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 /**
@@ -608,20 +715,20 @@ model Plan {
  * src/lib/subscription.ts#toPlanAccess. Platform-managed, so not tenant-scoped in db.ts.
  */
 model Subscription {
-  id               String             @id @default(cuid())
-  organizationId   String             @unique
+  id               String              @id @default(cuid())
+  organizationId   String              @unique
   planId           String
-  plan             Plan               @relation(fields: [planId], references: [id])
-  status           SubscriptionStatus @default(ACTIVE)
-  startsAt         DateTime           @default(now())
+  plan             Plan                @relation(fields: [planId], references: [id])
+  status           SubscriptionStatus  @default(ACTIVE)
+  startsAt         DateTime            @default(now())
   expiresAt        DateTime?
   activatedAt      DateTime?
   deactivatedAt    DateTime?
   paymentReference String?
   notes            String?
   events           SubscriptionEvent[]
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 
   @@index([status])
   @@index([expiresAt])
@@ -726,4 +833,173 @@ model IdempotentRequest {
 
   @@unique([organizationId, userId, key])
   @@index([createdAt])
+}
+
+/// Better Auth OAuth provider (MCP authorization server) and its signing keys. Not tenant-scoped.
+model Jwks {
+  id         String    @id
+  publicKey  String
+  privateKey String
+  createdAt  DateTime
+  expiresAt  DateTime?
+  alg        String?
+  crv        String?
+}
+
+model OauthClient {
+  id                               String                @id
+  clientId                         String                @unique
+  clientSecret                     String?
+  clientDiscoveryId                String?
+  disabled                         Boolean?
+  skipConsent                      Boolean?
+  enableEndSession                 Boolean?
+  subjectType                      String?
+  scopes                           Json?
+  clientCredentialsScopes          Json?
+  userId                           String?
+  createdAt                        DateTime?
+  updatedAt                        DateTime?
+  name                             String?
+  uri                              String?
+  icon                             String?
+  contacts                         Json?
+  tos                              String?
+  policy                           String?
+  softwareId                       String?
+  softwareVersion                  String?
+  softwareStatement                String?
+  redirectUris                     String[]
+  postLogoutRedirectUris           Json?
+  backchannelLogoutUri             String?
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod          String?
+  applicationType                  String?
+  jwks                             String?
+  jwksUri                          String?
+  grantTypes                       Json?
+  responseTypes                    Json?
+  requirePKCE                      Boolean?
+  dpopBoundAccessTokens            Boolean?
+  referenceId                      String?
+  metadata                         Json?
+  userRef                          User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  oauthClientResources             OauthClientResource[]
+  oauthRefreshTokens               OauthRefreshToken[]
+  oauthAccessTokens                OauthAccessToken[]
+  oauthConsents                    OauthConsent[]
+
+  @@index([userId])
+}
+
+model OauthResource {
+  id                            String                @id
+  identifier                    String                @unique
+  name                          String
+  accessTokenTtl                Int?
+  refreshTokenTtl               Int?
+  signingAlgorithm              String?
+  signingKeyId                  String?
+  allowedScopes                 Json?
+  customClaims                  Json?
+  dpopBoundAccessTokensRequired Boolean?
+  disabled                      Boolean?
+  createdAt                     DateTime?
+  updatedAt                     DateTime?
+  policyVersion                 Int?
+  metadata                      Json?
+  oauthClientResources          OauthClientResource[]
+}
+
+model OauthClientResource {
+  id          String        @id
+  clientId    String
+  resourceId  String
+  metadata    Json?
+  createdAt   DateTime?
+  clientRef   OauthClient   @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceRef OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([resourceId])
+}
+
+model OauthRefreshToken {
+  id                      String             @id
+  token                   String             @unique
+  clientId                String
+  sessionId               String?
+  userId                  String
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               Json?
+  requestedUserInfoClaims Json?
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  rotatedAt               DateTime?
+  rotationReplayResponse  String?
+  rotationReplayExpiresAt DateTime?
+  authTime                DateTime?
+  confirmation            Json?
+  scopes                  String[]
+  clientRef               OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionRef              Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userRef                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oauthAccessTokens       OauthAccessToken[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+}
+
+model OauthAccessToken {
+  id                      String             @id
+  token                   String             @unique
+  clientId                String
+  sessionId               String?
+  userId                  String?
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               Json?
+  requestedUserInfoClaims Json?
+  refreshId               String?
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  confirmation            Json?
+  scopes                  String[]
+  clientRef               OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionRef              Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userRef                 User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  refreshRef              OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: SetNull)
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+}
+
+model OauthConsent {
+  id                      String      @id
+  clientId                String
+  userId                  String?
+  referenceId             String?
+  resources               Json?
+  requestedUserInfoClaims Json?
+  scopes                  String[]
+  createdAt               DateTime
+  updatedAt               DateTime
+  clientRef               OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userRef                 User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clientId])
+  @@index([userId])
+}
+
+model OauthClientAssertion {
+  id        String   @id
+  expiresAt DateTime
 }

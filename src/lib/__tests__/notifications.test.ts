@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_notifications";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { listNotifications, markNotificationsRead, notify, unreadNotificationCount } from "../notifications";

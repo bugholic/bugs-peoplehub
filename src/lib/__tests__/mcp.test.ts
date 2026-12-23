@@ -3,27 +3,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const ORG = "org_test_mcp";
 const OTHER_ORG = "org_test_mcp_other";
 
-// Clerk Backend API stand-in: memberships for resolveMcpSession, the org for ensureOrganization,
-// a user for provisioning, and memberships for GET /api/roles.
-const clerk = {
-  users: {
-    getOrganizationMembershipList: vi.fn(),
-    getUser: vi.fn(),
-  },
-  organizations: {
-    getOrganization: vi.fn(async () => ({ name: "Mcp Test Co" })),
-    getOrganizationMembershipList: vi.fn(async () => ({ data: [] })),
-  },
-};
-vi.mock("@clerk/nextjs/server", () => ({
-  // Outside runAsSession there is no signed-in request: everything must come from the bound session.
-  auth: async () => ({ userId: null, orgId: null }),
-  currentUser: async () => null,
-  clerkClient: async () => clerk,
-}));
+// No signed-in request: everything must come from the bound session.
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => null }));
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { db, dbUnscoped, runAsOrganization } from "../db";
+import { deleteUsers, seedMembers, seedOrg } from "./seed-org";
 import { defaultPermissions } from "../permissions";
 import { parseIsoDate } from "../dates";
 import type { Session } from "../session";
@@ -56,15 +41,13 @@ describe("pickOrganization", () => {
 });
 
 describe("mcpResourceUrl", () => {
-  it("lists localhost in development and every configured origin", () => {
-    expect(mcpResourceUrl({ NODE_ENV: "development" })).toEqual(["http://localhost:3000/api/mcp"]);
-    expect(mcpResourceUrl({ NODE_ENV: "production", APP_URL: "https://hr.acme.com/", VERCEL_URL: "peoplehub-git-x.vercel.app" })).toEqual([
-      "https://hr.acme.com/api/mcp",
-      "https://peoplehub-git-x.vercel.app/api/mcp",
-    ]);
+  it("is localhost unconfigured, else the app's public origin", () => {
+    expect(mcpResourceUrl({})).toBe("http://localhost:3000/api/mcp");
+    expect(mcpResourceUrl({ APP_URL: "https://hr.acme.com/", VERCEL_PROJECT_PRODUCTION_URL: "x.vercel.app" })).toBe("https://hr.acme.com/api/mcp");
+    expect(mcpResourceUrl({ VERCEL_PROJECT_PRODUCTION_URL: "x.vercel.app" })).toBe("https://x.vercel.app/api/mcp");
   });
   it("is pinned by MCP_RESOURCE_URL", () => {
-    expect(mcpResourceUrl({ NODE_ENV: "production", MCP_RESOURCE_URL: "https://proxy.example/api/mcp" })).toBe("https://proxy.example/api/mcp");
+    expect(mcpResourceUrl({ APP_URL: "https://hr.acme.com", MCP_RESOURCE_URL: "https://proxy.example/api/mcp" })).toBe("https://proxy.example/api/mcp");
   });
 });
 
@@ -104,6 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
   });
 
   async function cleanup() {
+    await deleteUsers(["user_mcp", "user_ravi"]);
     for (const org of [ORG, OTHER_ORG]) {
       const where = { organizationId: org };
       await dbUnscoped.holiday.deleteMany({ where });
@@ -128,6 +112,8 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
 
   beforeAll(async () => {
     await cleanup();
+    await seedOrg(ORG, "Mcp Test Co");
+    await seedOrg(OTHER_ORG, "Other Co");
     adminId = await runAsOrganization(ORG, async () =>
       (
         await db.employee.create({
@@ -329,26 +315,16 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
   });
 
   describe("resolveMcpSession", () => {
-    it("builds the session from the Clerk membership and the linked employee", async () => {
-      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
-        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:admin" }],
-      });
+    it("builds the session from the membership and the linked employee", async () => {
+      await seedMembers(ORG, { user_mcp: "admin" });
       const { session: s, organization } = await resolveMcpSession("user_mcp");
       expect(organization.id).toBe(ORG);
       expect(s).toMatchObject({ organizationId: ORG, employeeId: adminId, role: "ADMIN" });
     });
 
     it("links a directory record by verified email on first use", async () => {
-      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
-        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:member" }],
-      });
-      clerk.users.getUser.mockResolvedValueOnce({
-        id: "user_ravi",
-        firstName: "Ravi",
-        lastName: "Dev",
-        primaryEmailAddressId: "e1",
-        emailAddresses: [{ id: "e1", emailAddress: "Ravi@mcp.test", verification: { status: "verified" } }],
-      });
+      await seedMembers(ORG, { user_ravi: "member" });
+      await dbUnscoped.user.update({ where: { id: "user_ravi" }, data: { email: "ravi@mcp.test", name: "Ravi Dev" } });
       // A plain employee has no org.mcp: refused, but the record is still linked.
       await expect(resolveMcpSession("user_ravi")).rejects.toThrow(/Connect AI assistants \(MCP\)/);
       const ravi = await runAsOrganization(ORG, () => db.employee.findFirstOrThrow({ where: { email: "ravi@mcp.test" } }));
@@ -359,9 +335,6 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
         const role = await db.accessRole.create({ data: { name: "AI setup", permissions: ["org.mcp"] } });
         await db.employee.update({ where: { id: ravi.id }, data: { accessRoleId: role.id } });
       });
-      clerk.users.getOrganizationMembershipList.mockResolvedValueOnce({
-        data: [{ organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:member" }],
-      });
       const { session: s } = await resolveMcpSession("user_ravi");
       expect(s.role).toBe("EMPLOYEE");
       expect(s.employeeId).toBe(ravi.id);
@@ -369,18 +342,13 @@ describe.skipIf(!process.env.DATABASE_URL)("MCP company setup tools (against the
     });
 
     it("needs the organization named when the user has several", async () => {
-      clerk.users.getOrganizationMembershipList.mockResolvedValue({
-        data: [
-          { organization: { id: ORG, name: "Mcp Test Co", slug: "mcp" }, role: "org:admin" },
-          { organization: { id: OTHER_ORG, name: "Other Co", slug: null }, role: "org:member" },
-        ],
-      });
+      await seedMembers(ORG, { user_mcp: "admin" });
+      await seedMembers(OTHER_ORG, { user_mcp: "member" });
       await expect(resolveMcpSession("user_mcp")).rejects.toThrow(/2 organizations/);
-      expect((await resolveMcpSession("user_mcp", "mcp")).session.employeeId).toBe(adminId);
-      // No employee in the other org and Clerk has no verified email for them: a clear error, not a crash.
-      clerk.users.getUser.mockResolvedValueOnce({ id: "user_mcp", primaryEmailAddressId: null, emailAddresses: [] });
+      expect((await resolveMcpSession("user_mcp", ORG)).session.employeeId).toBe(adminId);
+      // No employee in the other org and no verified email to create one: a clear error, not a crash.
+      await dbUnscoped.user.update({ where: { id: "user_mcp" }, data: { emailVerified: false } });
       await expect(resolveMcpSession("user_mcp", "Other Co")).rejects.toThrow(/active employee profile in Other Co/);
-      clerk.users.getOrganizationMembershipList.mockReset();
     });
   });
 });

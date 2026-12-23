@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// Which organization Clerk reports as active for the "request" under test.
+// Which organization is active for the "request" under test.
 let activeOrg: string | null = null;
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: activeOrg }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: activeOrg }) }));
 
 import { db, dbUnscoped } from "../db";
 

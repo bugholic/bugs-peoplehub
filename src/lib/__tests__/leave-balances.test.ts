@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_leave_balances";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { adjustBalance, applyLeave, approveLeave, getBalances, listAdjustments, updateLeaveType } from "../leave";

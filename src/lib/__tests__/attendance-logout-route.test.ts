@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: null }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: null }) }));
 vi.mock("@/lib/jobs/run", () => ({
   forEachOrganization: vi.fn(async () => [{ organizationId: "org_x", result: 2 }]),
 }));

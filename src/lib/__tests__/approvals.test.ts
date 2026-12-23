@@ -1,24 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_approvals";
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ orgId: ORG }),
-  clerkClient: async () => ({
-    organizations: {
-      getOrganizationMembershipList: async () => ({
-        data: [
-          { role: "org:admin", publicUserData: { userId: "a_ceo" } },
-          { role: "org:manager", publicUserData: { userId: "a_vp" } },
-          { role: "org:manager", publicUserData: { userId: "a_mgr" } },
-          { role: "org:member", publicUserData: { userId: "a_lead" } }, // manages people, but no approve rights
-          { role: "org:member", publicUserData: { userId: "a_emp" } },
-          { role: "org:member", publicUserData: { userId: "a_x" } },
-        ],
-      }),
-    },
-  }),
-}));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
+import { deleteUsers, seedMembers } from "./seed-org";
 import { db, dbUnscoped } from "../db";
 import { applyLeave } from "../leave";
 import { canApproveFor, escalateStaleApprovals, onEmployeeChanged, resolveApprover } from "../approvals";
@@ -41,12 +26,15 @@ describe("canApproveFor", () => {
     expect(canApproveFor(withRole, "attendance", new Map([["u", "EMPLOYEE"]]))).toBe(true);
     expect(canApproveFor(withRole, "leave", new Map([["u", "EMPLOYEE"]]))).toBe(false);
   });
-  it("trusts the reporting line when Clerk roles are unavailable", () => {
+  it("trusts the reporting line when organization roles are unknown", () => {
     expect(canApproveFor(c, "leave", new Map())).toBe(true);
   });
 });
 
+const ROLES = { a_ceo: "admin", a_vp: "manager", a_mgr: "manager", a_lead: "member", a_emp: "member", a_x: "member" };
+
 async function cleanup() {
+  await deleteUsers(Object.keys(ROLES));
   const where = { organizationId: ORG };
   await dbUnscoped.notification.deleteMany({ where });
   await dbUnscoped.leaveRequest.deleteMany({ where });
@@ -86,6 +74,7 @@ describe.skipIf(!process.env.DATABASE_URL)("approver routing (T12, against the D
 
   beforeAll(async () => {
     await cleanup();
+    await seedMembers(ORG, ROLES);
     cl = (await db.leaveType.create({ data: { name: "Casual", code: "CL", annualQuota: 12 } })).id;
     const mk = async (n: string, managerId: string | null) =>
       (

@@ -1,7 +1,7 @@
-﻿import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_attendance_admin";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { editAttendanceDay, importAttendance, listAttendanceEdits, normalizeTime, parseCsv } from "../attendance-admin";

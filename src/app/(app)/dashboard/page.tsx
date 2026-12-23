@@ -15,6 +15,7 @@ import { CalendarCard, useCalendarFeed } from "./calendar-card";
 import { PoliciesCard, type Policy } from "./policies-card";
 import { MobileHome } from "./mobile-home";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { DeskScene } from "@/components/office-scene";
 
 type MeShift = { name: string; startTime: string; endTime: string; minutes: number; endsAt: string };
 type Me = {
@@ -437,8 +438,6 @@ function TodayCard({
   const workdayMinutes = shift?.minutes ?? DEFAULT_WORKDAY_MINUTES;
   const pct = Math.min(1, workedSeconds / (workdayMinutes * 60));
   const shiftComplete = workedSeconds >= workdayMinutes * 60;
-  const R = 52;
-  const C = 2 * Math.PI * R;
   const sessionCount = today?.sessions.length ?? 0;
 
   // Checked out before the shift ends = paused (they may check in again); after it ends = done for today.
@@ -453,8 +452,9 @@ function TodayCard({
   return (
     <section className="relative overflow-hidden rounded-2xl bg-night p-6 text-white shadow-xs ring-1 ring-inset ring-white/5 sm:p-7 lg:col-span-2">
       <div aria-hidden className={`pointer-events-none absolute -right-16 -top-24 size-72 rounded-full blur-3xl transition-colors duration-700 ${tone.glow}`} />
-      <div className="relative flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="relative flex flex-col gap-8 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        {/* Fixed width, so the desk beside it doesn't resize when check-in changes the text here. */}
+        <div className="sm:w-[22rem] sm:shrink-0">
           <p className="flex items-center gap-2 text-sm text-white/60">
             <span className={`size-2 rounded-full ${tone.dot}`} />
             {state}
@@ -523,27 +523,16 @@ function TodayCard({
           )}
         </div>
 
-        <div className="relative mx-auto size-40 shrink-0 sm:mx-0">
-          <svg viewBox="0 0 120 120" className="size-full -rotate-90">
-            <circle cx="60" cy="60" r={R} fill="none" stroke="rgb(255 255 255 / 0.1)" strokeWidth="9" />
-            <circle
-              cx="60"
-              cy="60"
-              r={R}
-              fill="none"
-              stroke="var(--marigold)"
-              strokeWidth="9"
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C * (1 - pct)}
-              className="transition-[stroke-dashoffset] duration-700"
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-lg font-semibold tabular-nums">{formatDuration(workedSeconds)}</span>
-            <span className="text-xs text-white/50">of {workdayMinutes % 60 ? formatMinutes(workdayMinutes) : `${workdayMinutes / 60}h`} today</span>
-          </div>
-        </div>
+        {/* Takes the space beside the clock (wraps below it when there is under 20rem); the monitor shows time worked. */}
+        <DeskScene
+          seated={onTheClock}
+          screen={{
+            time: formatDuration(workedSeconds),
+            caption: `of ${workdayMinutes % 60 ? formatMinutes(workdayMinutes) : `${workdayMinutes / 60}h`} today`,
+            progress: pct,
+          }}
+          className="mx-auto h-48 w-full text-white sm:mx-0 sm:h-64 sm:min-w-0 sm:flex-1 sm:basis-80"
+        />
       </div>
     </section>
   );

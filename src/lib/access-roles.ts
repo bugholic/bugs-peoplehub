@@ -1,4 +1,3 @@
-import { clerkClient } from "@clerk/nextjs/server";
 import type { AccessRole } from "@/generated/prisma/client";
 import { db, dbUnscoped } from "./db";
 import { conflict } from "./errors";
@@ -78,26 +77,17 @@ export async function assertUniqueRoleName(name: string, exceptId?: string) {
 }
 
 /**
- * Clerk org role per Clerk user id, for labelling who is an org admin (always full access)
- * and what an unassigned member falls back to. One Clerk API call; on failure, returns an
- * empty map and the UI treats everyone as a regular member.
+ * Organization role per user id, for labelling who is an org admin (always full access) and
+ * what an unassigned member falls back to.
  */
-export async function clerkRolesByUser(organizationId: string): Promise<Map<string, Role>> {
-  const roles = new Map<string, Role>();
-  try {
-    const clerk = await clerkClient();
-    const { data } = await clerk.organizations.getOrganizationMembershipList({ organizationId, limit: 500 });
-    for (const m of data) if (m.publicUserData?.userId) roles.set(m.publicUserData.userId, roleFromOrgRole(m.role));
-  } catch (e) {
-    console.error("Could not load Clerk memberships", e);
-  }
-  return roles;
+export async function orgRolesByUser(organizationId: string): Promise<Map<string, Role>> {
+  const members = await dbUnscoped.member.findMany({ where: { organizationId }, select: { userId: true, role: true } });
+  return new Map(members.map((m) => [m.userId, roleFromOrgRole(m.role)]));
 }
 
 /**
  * Ids of active, signed-up employees who effectively hold `permission` (same rule as
- * src/lib/authz.ts via effectivePermissions). One Clerk API call for org roles; if it
- * fails, Clerk admins without a custom role are missed (best effort, for notifications).
+ * src/lib/authz.ts via effectivePermissions).
  */
 export async function employeesWithPermission(organizationId: string, permission: Permission): Promise<string[]> {
   const [employees, roles, defaults] = await Promise.all([
@@ -105,7 +95,7 @@ export async function employeesWithPermission(organizationId: string, permission
       where: { status: "ACTIVE", clerkUserId: { not: null } },
       select: { id: true, clerkUserId: true, accessRole: { select: { permissions: true } } },
     }),
-    clerkRolesByUser(organizationId),
+    orgRolesByUser(organizationId),
     organizationRoleDefaults(organizationId),
   ]);
   return employees

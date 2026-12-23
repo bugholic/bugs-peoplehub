@@ -1,30 +1,12 @@
-import { clerkClient } from "@clerk/nextjs/server";
 import { dbUnscoped } from "./db";
-import { formatEmpCode, orgPrefix } from "./emp-code";
-import { ensureTrialSubscription } from "./subscription";
+import { formatEmpCode } from "./emp-code";
+import { ApiError } from "./errors";
 
-const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "P2002";
-
-/** Registers the Clerk org locally the first time it's seen, fixing its employee-code prefix. */
+/** The organization is created by the Better Auth organization hook (or the import script). */
 export async function ensureOrganization(organizationId: string) {
   const existing = await dbUnscoped.organization.findUnique({ where: { id: organizationId } });
-  if (existing) return existing;
-
-  const clerk = await clerkClient();
-  const org = await clerk.organizations.getOrganization({ organizationId });
-  try {
-    const created = await dbUnscoped.organization.create({
-      data: { id: organizationId, name: org.name, empPrefix: orgPrefix(org.name) },
-    });
-    // Every organization starts on a trial plan unless the platform console has already assigned one.
-    await ensureTrialSubscription(organizationId);
-    return created;
-  } catch (e) {
-    if (!isUniqueViolation(e)) throw e; // a concurrent request registered it first
-    const created = await dbUnscoped.organization.findUniqueOrThrow({ where: { id: organizationId } });
-    await ensureTrialSubscription(organizationId);
-    return created;
-  }
+  if (!existing) throw new ApiError(404, "ORGANIZATION_NOT_FOUND", "Organization not found");
+  return existing;
 }
 
 /**

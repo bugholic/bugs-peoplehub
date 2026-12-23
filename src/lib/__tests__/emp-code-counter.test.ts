@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// The org row already exists in these tests, so Clerk is never called.
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: null }), clerkClient: async () => ({}) }));
+// The org row already exists in these tests, so nothing creates it.
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: null }) }));
 
 import { dbUnscoped } from "../db";
 import { nextEmpCode } from "../org";
@@ -11,7 +11,7 @@ const ORG = "org_test_empcode";
 describe.skipIf(!process.env.DATABASE_URL)("nextEmpCode", () => {
   beforeAll(async () => {
     await dbUnscoped.organization.deleteMany({ where: { id: ORG } });
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "Acme Corp", empPrefix: "AC" } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "Acme Corp", empPrefix: "AC" } });
   });
   afterAll(async () => {
     await dbUnscoped.organization.deleteMany({ where: { id: ORG } });

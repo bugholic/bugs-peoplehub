@@ -1,32 +1,34 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { clerkClient } from "@clerk/nextjs/server";
-import { requirePermission, route, readJson, badRequest, conflict, forbidden, isAdmin } from "@/lib/authz";
+import { requirePermission, route, readJson, badRequest, conflict, forbidden, isAdmin, notFound } from "@/lib/authz";
+import { dbUnscoped } from "@/lib/db";
 import { addMemberSchema } from "@/lib/validators";
 import { orgRoleFromRole } from "@/lib/session";
 import { assertWithinEmployeeLimit } from "@/lib/subscription";
-import { appOrigin } from "@/lib/email";
+import { sendOrganizationInvitation } from "@/lib/email/auth";
+import { authBaseUrl } from "@/lib/mcp/config";
 
-type ClerkError = { errors?: { code?: string; longMessage?: string; message?: string }[] };
+const INVITATION_DAYS = 30;
 
-/** Pending Clerk invitations of the active organization. */
+const inviteUrl = (id: string) => `${authBaseUrl()}/accept-invitation/${encodeURIComponent(id)}`;
+
+/** Pending invitations of the active organization. */
 export const GET = route(async () => {
   const session = await requirePermission("org.members");
-  const clerk = await clerkClient();
-  const { data } = await clerk.organizations.getOrganizationInvitationList({
-    organizationId: session.organizationId,
-    status: ["pending"],
-    limit: 100,
+  const rows = await dbUnscoped.invitation.findMany({
+    where: { organizationId: session.organizationId, status: "pending", expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+    take: 100,
   });
   return NextResponse.json({
-    invitations: data.map((i) => ({ id: i.id, email: i.emailAddress, role: i.role, url: i.url, createdAt: i.createdAt })),
+    invitations: rows.map((i) => ({ id: i.id, email: i.email, role: i.role, url: inviteUrl(i.id), createdAt: i.createdAt })),
   });
 });
 
 /**
- * Invites someone by email with a Clerk organization invitation. The link opens /sign-up (or
- * sign-in) with a `__clerk_ticket`; completing it accepts the invitation, so the new user is a
- * member with the organization already active and never reaches Clerk's choose/create-organization
- * step. Their Employee record is created/linked on first visit (see provisionEmployee).
+ * Invites someone by email. The link opens /accept-invitation/:id, where they sign up or sign in
+ * with that address and join this organization. Their Employee record is created/linked on first
+ * visit (see provisionEmployee).
  */
 export const POST = route(async (req) => {
   const session = await requirePermission("org.members");
@@ -34,36 +36,54 @@ export const POST = route(async (req) => {
   if (body.role === "ADMIN" && !isAdmin(session)) throw forbidden("Only organization admins can invite another admin");
   await assertWithinEmployeeLimit(session.organizationId, 1);
 
-  const origin = appOrigin();
-  const clerk = await clerkClient();
-  try {
-    const inv = await clerk.organizations.createOrganizationInvitation({
-      organizationId: session.organizationId,
-      emailAddress: body.email,
+  const organizationId = session.organizationId;
+  const email = body.email.trim().toLowerCase();
+  const [member, pending, inviter, organization] = await Promise.all([
+    dbUnscoped.member.findFirst({ where: { organizationId, user: { email: { equals: email, mode: "insensitive" } } } }),
+    dbUnscoped.invitation.findFirst({ where: { organizationId, email, status: "pending", expiresAt: { gt: new Date() } } }),
+    dbUnscoped.user.findUnique({ where: { id: session.userId }, select: { name: true, email: true } }),
+    dbUnscoped.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } }),
+  ]);
+  if (member) throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
+  if (pending) throw conflict("An invitation is already pending for this email", "ALREADY_INVITED");
+  if (!inviter) throw badRequest("Sign in on the web to invite people", "WEB_SIGN_IN_REQUIRED");
+
+  const invitation = await dbUnscoped.invitation.create({
+    data: {
+      id: randomUUID(),
+      organizationId,
+      email,
       role: orgRoleFromRole(body.role),
-      inviterUserId: session.userId,
-      ...(origin ? { redirectUrl: `${origin}/sign-up` } : {}),
+      inviterId: session.userId,
+      expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
+    },
+  });
+  let emailSent = true;
+  try {
+    await sendOrganizationInvitation({
+      to: email,
+      inviterName: inviter.name || inviter.email,
+      organizationId,
+      organizationName: organization.name,
+      invitationId: invitation.id,
     });
-    return NextResponse.json({ id: inv.id, email: inv.emailAddress, role: inv.role, url: inv.url }, { status: 201 });
   } catch (e) {
-    const err = (e as ClerkError).errors?.[0];
-    if (err?.code === "duplicate_record") throw conflict("An invitation is already pending for this email", "ALREADY_INVITED");
-    if (err?.code === "already_a_member_in_organization") throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
-    if (err) throw badRequest(err.longMessage ?? err.message ?? "Clerk rejected the request", "CLERK_ERROR");
-    throw e;
+    // The invitation stands: the admin can copy its link from the pending list.
+    console.error("invitation email failed", e);
+    emailSent = false;
   }
+  return NextResponse.json({ id: invitation.id, email, role: invitation.role, url: inviteUrl(invitation.id), emailSent }, { status: 201 });
 });
 
-/** Revokes a pending invitation: `?id=orginv_…`. */
+/** Revokes a pending invitation: `?id=…`. */
 export const DELETE = route(async (req) => {
   const session = await requirePermission("org.members");
   const id = new URL(req.url).searchParams.get("id");
   if (!id) throw badRequest("Missing invitation id", "MISSING_ID");
-  const clerk = await clerkClient();
-  await clerk.organizations.revokeOrganizationInvitation({
-    organizationId: session.organizationId,
-    invitationId: id,
-    requestingUserId: session.userId,
+  const { count } = await dbUnscoped.invitation.updateMany({
+    where: { id, organizationId: session.organizationId, status: "pending" },
+    data: { status: "canceled" },
   });
+  if (!count) throw notFound("Invitation");
   return NextResponse.json({ ok: true });
 });
