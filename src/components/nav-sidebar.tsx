@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { OrganizationSwitcher, useClerk } from "@clerk/nextjs";
+import { authClient, signOut } from "@/lib/auth-client";
 import { Building2, CalendarDays, ChevronsUpDown, Clock, LayoutDashboard, LogOut, Network, Settings2, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Session } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
@@ -53,7 +53,7 @@ const LINK_MODULE: Record<string, ModuleKey> = {
 };
 
 // Shown only to people allowed to use them (pages and APIs enforce it too; this just hides the links).
-// `perm: "ADMIN"` = Clerk org admins only.
+// `perm: "ADMIN"` = organization admins only.
 const ADMIN_LINKS: (NavLink & { perm: Permission | "ADMIN" })[] = [
   { href: "/settings", label: "Structure & branding", icon: Building2, perm: "org.structure" },
   { href: "/organization", label: "Members", icon: UserRound, perm: "org.members" },
@@ -112,8 +112,60 @@ function NavGroup({ label, links, pathname }: { label: string; links: NavLink[];
   );
 }
 
+/**
+ * Org logos are made for the dark theme (light marks on transparent). On the light theme invert them so
+ * they show on white; hue-rotate-180 puts colours back to their own hue, so only lightness flips.
+ */
+function OrgMark({ name, logo }: { name: string; logo?: string | null }) {
+  return logo ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={logo} alt="" className="size-6 rounded object-contain invert hue-rotate-180 dark:invert-0 dark:hue-rotate-0" />
+  ) : (
+    <Avatar name={name} size="sm" className="size-6 rounded" />
+  );
+}
+
+/** Switches the session's active organization. Organizations are created on /select-org, not here. */
+function OrgSwitcher() {
+  const { data: organizations } = authClient.useListOrganizations();
+  const { data: active } = authClient.useActiveOrganization();
+  const { isMobile } = useSidebar();
+  const name = active?.name ?? "Organization";
+
+  async function select(organizationId: string) {
+    const { error } = await authClient.organization.setActive({ organizationId });
+    // Full load: every page and client cache belongs to the previous organization.
+    if (!error) window.location.assign("/dashboard");
+  }
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton tooltip={name}>
+              <OrgMark name={name} logo={active?.logo} />
+              <span className="truncate font-medium">{name}</span>
+              <ChevronsUpDown className="ml-auto size-4" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-56" side={isMobile ? "bottom" : "right"} align="start" sideOffset={4}>
+            <DropdownMenuGroup>
+              {organizations?.map((o) => (
+                <DropdownMenuItem key={o.id} disabled={o.id === active?.id} onSelect={() => select(o.id)}>
+                  <OrgMark name={o.name} logo={o.logo} />
+                  <span className="truncate">{o.name}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
 function UserMenu({ session }: { session: Session }) {
-  const { signOut } = useClerk();
   const { isMobile } = useSidebar();
   const roleLabel = session.designation ?? session.accessRole?.name ?? ROLE_LABEL[session.role];
   return (
@@ -142,9 +194,14 @@ function UserMenu({ session }: { session: Session }) {
                   <UserRound /> My profile
                 </Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/account">
+                  <Settings2 /> Account
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => signOut({ redirectUrl: "/sign-in" })}>
+            <DropdownMenuItem variant="destructive" onSelect={() => void signOut()}>
               <LogOut /> Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -175,23 +232,7 @@ export function AppSidebar({ session }: { session: Session }) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        {/* Clerk's switcher has no icon-only form, so it hides when the rail is collapsed. */}
-        <div className="group-data-[collapsible=icon]:hidden [&_.cl-organizationSwitcherTrigger]:w-full [&_.cl-organizationSwitcherTrigger]:justify-between [&_.cl-rootBox]:w-full">
-          {/* Members can't create another organization; the switcher has no prop to hide that action. */}
-          <OrganizationSwitcher
-            hidePersonal
-            afterSelectOrganizationUrl="/dashboard"
-            afterCreateOrganizationUrl="/dashboard"
-            appearance={{
-              elements: {
-                organizationSwitcherPopoverActionButton__createOrganization: { display: "none" },
-                // Org logos are made for the dark theme (light marks on transparent). On the light theme invert them so
-                // they show on white; hue-rotate-180 puts colours back to their own hue, so only lightness flips.
-                organizationPreviewAvatarImage: "invert hue-rotate-180 dark:invert-0 dark:hue-rotate-0",
-              },
-            }}
-          />
-        </div>
+        <OrgSwitcher />
       </SidebarHeader>
       <SidebarContent>
         <NavGroup label="Workspace" links={links} pathname={pathname} />

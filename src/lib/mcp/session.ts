@@ -1,10 +1,9 @@
-import { clerkClient } from "@clerk/nextjs/server";
-import { runAsOrganization } from "@/lib/db";
+import { dbUnscoped, runAsOrganization } from "@/lib/db";
 import { can, sessionForMember } from "@/lib/authz";
 import { ApiError } from "@/lib/errors";
 import type { Session } from "@/lib/session";
 
-/** A Clerk organization the MCP caller belongs to. */
+/** An organization the MCP caller belongs to. */
 export type OrgChoice = { id: string; name: string; slug: string | null; role: string };
 
 /** A problem the caller can fix (wrong or missing `organization`, no employee record): shown to the model as-is. */
@@ -43,9 +42,12 @@ export function pickOrganization(orgs: OrgChoice[], wanted?: string | null): Org
 }
 
 export async function organizationsFor(userId: string): Promise<OrgChoice[]> {
-  const clerk = await clerkClient();
-  const { data } = await clerk.users.getOrganizationMembershipList({ userId, limit: 100 });
-  return data.map((m) => ({ id: m.organization.id, name: m.organization.name, slug: m.organization.slug ?? null, role: m.role }));
+  const memberships = await dbUnscoped.member.findMany({
+    where: { userId },
+    select: { role: true, organization: { select: { id: true, name: true, slug: true } } },
+    take: 100,
+  });
+  return memberships.map((m) => ({ id: m.organization.id, name: m.organization.name, slug: m.organization.slug ?? null, role: m.role }));
 }
 
 /**
@@ -57,9 +59,7 @@ export async function resolveMcpSession(userId: string, wanted?: string | null):
   const organization = pickOrganization(organizations, wanted);
   let session: Session | null;
   try {
-    session = await runAsOrganization(organization.id, () =>
-      sessionForMember(userId, organization.id, organization.role, async () => (await clerkClient()).users.getUser(userId)),
-    );
+    session = await runAsOrganization(organization.id, () => sessionForMember(userId, organization.id, organization.role));
   } catch (e) {
     if (e instanceof ApiError && e.code === "PLAN_LIMIT_REACHED") {
       throw new McpSessionError(`${organization.name} has reached the active-employee limit of its PeopleHub plan. Ask the platform administrator to upgrade it.`);

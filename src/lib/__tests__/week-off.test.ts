@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_week_off";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { describeWeekOff, isValidWeekOff, isWeekOff, normalizeWeekOff, weekOfMonth } from "../week-off";
@@ -90,7 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)("week-off settings (T14, against the 
 
   beforeAll(async () => {
     await cleanup();
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "Week-off test", empPrefix: "WO", weekOff: GULF } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "Week-off test", empPrefix: "WO", weekOff: GULF } });
     const office = await db.location.create({ data: { name: "Pune", weekOff: ALT_SAT } });
     const mk = async (n: string, locationId: string | null) =>
       (await db.employee.create({ data: { empCode: n, firstName: n, lastName: "T", email: `${n}@t.test`, joinDate: parseIsoDate("2025-01-01"), locationId } })).id;

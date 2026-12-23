@@ -1,5 +1,5 @@
-import { clerkClient } from "@clerk/nextjs/server";
-import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
+import { APIError } from "better-auth/api";
+import { auth } from "./auth";
 import { db, dbUnscoped } from "./db";
 import {
   GOOGLE_CALENDAR_READ_SCOPES,
@@ -13,10 +13,10 @@ import {
  * Upcoming events on the home screen, from the person's own Google Calendar.
  *
  * Consent is explicit and two-step: the person first opts in on the home screen
- * (`Employee.calendarOptIn`), then the client asks Google, through Clerk, for the
+ * (`Employee.calendarOptIn`), then the client asks Google, through Better Auth, for the
  * read-only calendar scope on their Google account (incremental authorization via
- * `externalAccount.reauthorize({ additionalScopes })`). Until they opt in we never call
- * Google. The access token stays in Clerk; it's fetched per request and never stored here.
+ * `authClient.linkSocial({ scopes })`). Until they opt in we never call Google. Tokens live in
+ * the person's Better Auth `Account` row, which refreshes the access token when it expires.
  */
 
 export const DAYS_AHEAD = 7;
@@ -69,17 +69,20 @@ export function mapGoogleEvent(e: GoogleEvent): CalendarEvent | null {
 export const hasCalendarScope = (scopes: readonly string[] | undefined) =>
   !!scopes?.some((s) => GOOGLE_CALENDAR_READ_SCOPES.includes(s));
 
-async function googleToken(userId: string) {
-  const clerk = await clerkClient();
-  const res = await clerk.users.getUserOauthAccessToken(userId, "google");
-  return res.data[0] ?? null;
-}
+const googleAccount = (userId: string) =>
+  dbUnscoped.account.findFirst({
+    where: { userId, providerId: "google" },
+    select: { id: true, scope: true, idToken: true },
+    orderBy: { updatedAt: "desc" },
+  });
 
-async function googleAccountEmail(userId: string): Promise<string | null> {
+/** The email claim of the Google ID token we were issued (display only, so not re-verified). */
+function emailFromIdToken(idToken: string | null): string | null {
   try {
-    const clerk = await clerkClient();
-    const user = await clerk.users.getUser(userId);
-    return user.externalAccounts.find((a) => a.provider === "oauth_google" || a.provider === "google")?.emailAddress ?? null;
+    const payload = idToken?.split(".")[1];
+    if (!payload) return null;
+    const email = (JSON.parse(Buffer.from(payload, "base64url").toString()) as { email?: unknown }).email;
+    return typeof email === "string" ? email : null;
   } catch {
     return null;
   }
@@ -118,22 +121,26 @@ export async function calendarFeed(session: { userId: string; employeeId: string
   if (me?.calendarOptIn == null) return feed("not_asked");
   if (me.calendarOptIn === false) return feed("declined");
 
+  let accountEmail: string | null = null;
   try {
-    const [token, accountEmail] = await Promise.all([googleToken(session.userId), googleAccountEmail(session.userId)]);
-    if (!token?.token) return feed("needs_permission", { accountEmail, message: "Connect your Google account to show your calendar." });
-    // Clerk reports the granted scopes; if it doesn't, let Google decide.
-    if (token.scopes && !hasCalendarScope(token.scopes)) return feed("needs_permission", { accountEmail });
+    const account = await googleAccount(session.userId);
+    if (!account) return feed("needs_permission", { message: "Connect your Google account to show your calendar." });
+    accountEmail = emailFromIdToken(account.idToken);
+    // Scopes are stored comma-separated; if none are recorded, let Google decide.
+    if (account.scope && !hasCalendarScope(account.scope.split(/[ ,]+/))) return feed("needs_permission", { accountEmail });
 
-    const res = await fetchGoogleEvents(token.token);
+    const { accessToken } = await auth.api.getAccessToken({ body: { accountId: account.id, userId: session.userId } });
+    if (!accessToken) return feed("needs_permission", { accountEmail });
+
+    const res = await fetchGoogleEvents(accessToken);
     if (res.ok) return feed("connected", { events: res.events, accountEmail });
     if (res.status === 401 || res.status === 403) return feed("needs_permission", { accountEmail });
     return feed("error", { accountEmail, message: "Google Calendar didn't respond. Try again in a moment." });
   } catch (err) {
-    // Clerk answers 4xx when it can't hand back a Google token (no refresh token, grant revoked or
-    // expired, account unlinked). Retrying won't help; the person has to grant access again.
-    if (isClerkAPIResponseError(err) && err.status >= 400 && err.status < 500) {
-      console.warn("calendar token unavailable", err.status, err.errors.map((e) => e.code).join(","));
-      const accountEmail = await googleAccountEmail(session.userId);
+    // Better Auth answers 4xx when it can't hand back a Google token (no refresh token, grant
+    // revoked or expired). Retrying won't help; the person has to grant access again.
+    if (err instanceof APIError && err.statusCode >= 400 && err.statusCode < 500) {
+      console.warn("calendar token unavailable", err.statusCode, err.body?.code);
       return feed("needs_permission", { accountEmail, message: "Your Google connection expired. Grant access again to show your calendar." });
     }
     console.error("calendar feed failed", err);

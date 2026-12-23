@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 function serialize<T extends { joinDate: Date; clerkUserId: string | null }>(e: T) {
   const { clerkUserId, ...rest } = e;
-  // hasLogin: this person has joined the organization in Clerk (the id itself stays server-side).
+  // hasLogin: this person has joined the organization (the id itself stays server-side).
   return { ...rest, joinDate: toIsoDate(e.joinDate), hasLogin: clerkUserId !== null };
 }
 

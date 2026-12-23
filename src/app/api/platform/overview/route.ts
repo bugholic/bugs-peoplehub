@@ -1,46 +1,21 @@
 import { NextResponse } from "next/server";
-import { clerkClient } from "@clerk/nextjs/server";
 import { dbUnscoped } from "@/lib/db";
 import { route } from "@/lib/authz";
 import { requirePlatformAdminApi } from "@/lib/platform-auth";
 import { ensureTrialSubscription, serializeSubscription, type SubscriptionWithPlan } from "@/lib/subscription";
-import { orgPrefix } from "@/lib/emp-code";
 import { sanitizeModules } from "@/lib/plans";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/**
- * Makes sure every Clerk organization exists locally and has a subscription, so the console
- * lists tenants that have never opened the app yet. Failures (Clerk unavailable) are non-fatal:
- * the console still renders the local organizations.
- */
+/** Makes sure every local organization has a subscription. */
 async function syncOrganizations() {
-  try {
-    const clerk = await clerkClient();
-    const ids: string[] = [];
-    let offset = 0;
-    for (let page = 0; page < 20; page++) {
-      const { data, totalCount } = await clerk.organizations.getOrganizationList({ limit: 100, offset });
-      for (const org of data) {
-        ids.push(org.id);
-        await dbUnscoped.organization.upsert({
-          where: { id: org.id },
-          update: { name: org.name },
-          create: { id: org.id, name: org.name, empPrefix: orgPrefix(org.name) },
-        });
-      }
-      offset += data.length;
-      if (!data.length || offset >= totalCount) break;
-    }
-    const existing = await dbUnscoped.subscription.findMany({
-      where: { organizationId: { in: ids } },
-      select: { organizationId: true },
-    });
-    const have = new Set(existing.map((s) => s.organizationId));
-    await Promise.all(ids.filter((id) => !have.has(id)).map((id) => ensureTrialSubscription(id)));
-  } catch (e) {
-    console.warn("Platform console: could not sync organizations from Clerk", e);
-  }
+  const orgs = await dbUnscoped.organization.findMany({ select: { id: true } });
+  const existing = await dbUnscoped.subscription.findMany({
+    where: { organizationId: { in: orgs.map((org) => org.id) } },
+    select: { organizationId: true },
+  });
+  const have = new Set(existing.map((s) => s.organizationId));
+  await Promise.all(orgs.filter((org) => !have.has(org.id)).map((org) => ensureTrialSubscription(org.id)));
 }
 
 /** Everything the platform console needs: tenant list with subscriptions, plans and headline stats. */

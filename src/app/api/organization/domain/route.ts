@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { clerkClient } from "@clerk/nextjs/server";
 import { dbUnscoped } from "@/lib/db";
 import { badRequest, conflict, forbidden, isAdmin, readJson, requirePermission, route } from "@/lib/authz";
 import { ensureOrganization } from "@/lib/org";
 import { domainProblem, normalizeDomain, verifiedEmailDomains } from "@/lib/domain-join";
+import { getRequestIdentity } from "@/lib/request-auth";
 import { emailDomainSchema } from "@/lib/validators";
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "P2002";
@@ -12,7 +12,7 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "P2
 export const GET = route(async () => {
   const session = await requirePermission("org.members");
   const org = await ensureOrganization(session.organizationId);
-  const user = await (await clerkClient()).users.getUser(session.userId);
+  const user = (await getRequestIdentity())?.user;
   return NextResponse.json({ emailDomain: org.emailDomain, canEdit: isAdmin(session), ownDomains: verifiedEmailDomains(user) });
 });
 
@@ -32,7 +32,7 @@ export const PUT = route(async (req) => {
     emailDomain = normalizeDomain(body.emailDomain);
     const problem = domainProblem(emailDomain);
     if (problem) throw badRequest(problem, "INVALID_DOMAIN");
-    const user = await (await clerkClient()).users.getUser(session.userId);
+    const user = (await getRequestIdentity())?.user;
     if (!verifiedEmailDomains(user).includes(emailDomain)) {
       throw forbidden(`You can only use a domain you have a verified email address on (add and verify an @${emailDomain} address in your account first)`);
     }

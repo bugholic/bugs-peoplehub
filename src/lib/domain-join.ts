@@ -1,12 +1,10 @@
-import { clerkClient, type User } from "@clerk/nextjs/server";
 import { dbUnscoped } from "./db";
+import { addMember } from "./members";
 import { assertWithinEmployeeLimit } from "./subscription";
 
 /**
- * Join-by-email-domain. Clerk's own Verified Domains only send an invitation or a suggestion the
- * user still has to accept (and need the feature enabled on the instance), so nobody is actually
- * added. Instead each organization may claim one company domain (`Organization.emailDomain`) and
- * we create the Clerk membership ourselves when someone with a verified address on it signs in.
+ * Join-by-email-domain. Each organization may claim one company domain (`Organization.emailDomain`)
+ * and we create the membership ourselves when someone with a verified address on it signs in.
  */
 
 /** Free mailbox providers: claiming one would let anyone in the world join. */
@@ -29,41 +27,34 @@ export function domainProblem(domain: string): string | null {
   return null;
 }
 
-const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+type EmailOwner = { email: string; emailVerified: boolean };
 
-/** Domains of the user's verified email addresses (unverified ones prove nothing). */
-export function verifiedEmailDomains(user: Pick<User, "emailAddresses">): string[] {
-  const domains = user.emailAddresses.filter((e) => e.verification?.status === "verified").map((e) => domainOf(e.emailAddress));
-  return [...new Set(domains)];
+/** Domain of the user's email when verified (an unverified one proves nothing). */
+export function verifiedEmailDomains(user: EmailOwner | null | undefined): string[] {
+  if (!user?.emailVerified) return [];
+  return [user.email.slice(user.email.lastIndexOf("@") + 1).toLowerCase()];
 }
 
-type ClerkError = { errors?: { code?: string }[] };
-
 /**
- * Adds `user` (as org:member) to every organization that claimed one of their verified email domains
- * and that they aren't in yet. Skips an organization whose plan is full. Returns the ids joined.
+ * Adds the user (as a member) to every organization that claimed their verified email domain and
+ * that they aren't in yet. Skips an organization whose plan is full. Returns the ids joined.
  * Their Employee record is created on their first visit (provisionEmployee), as for any new member.
  */
-export async function joinOrganizationsByEmailDomain(user: User): Promise<string[]> {
+export async function joinOrganizationsByEmailDomain(user: EmailOwner & { id: string }): Promise<string[]> {
   const domains = verifiedEmailDomains(user);
   if (!domains.length) return [];
-  const orgs = await dbUnscoped.organization.findMany({ where: { emailDomain: { in: domains } }, select: { id: true } });
-  if (!orgs.length) return [];
-
-  const clerk = await clerkClient();
-  const { data: memberships } = await clerk.users.getOrganizationMembershipList({ userId: user.id, limit: 100 });
-  const already = new Set(memberships.map((m) => m.organization.id));
+  const orgs = await dbUnscoped.organization.findMany({
+    where: { emailDomain: { in: domains }, members: { none: { userId: user.id } } },
+    select: { id: true },
+  });
 
   const joined: string[] = [];
   for (const { id } of orgs) {
-    if (already.has(id)) continue;
     try {
       await assertWithinEmployeeLimit(id, 1);
-      await clerk.organizations.createOrganizationMembership({ organizationId: id, userId: user.id, role: "org:member" });
-      joined.push(id);
+      if (await addMember(id, user.id, "member")) joined.push(id);
     } catch (e) {
-      if ((e as ClerkError).errors?.[0]?.code === "already_a_member_in_organization") continue;
-      // Plan full or Clerk refused: leave them to be added by an admin rather than failing sign-in.
+      // Plan full: leave them to be added by an admin rather than failing sign-in.
       console.warn(`[domain-join] could not add ${user.id} to ${id}:`, e instanceof Error ? e.message : e);
     }
   }

@@ -47,8 +47,8 @@ describe("MCP protocol surface", () => {
   });
 });
 
-// The real route with Clerk auth: needs the instance's keys (from .env), but no network for these.
-describe.skipIf(!process.env.CLERK_SECRET_KEY || !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY)("MCP route auth", () => {
+// The real route and its OAuth metadata; no database is needed for these.
+describe("MCP route auth", () => {
   it("answers a request without a token with a 401 that points to the resource metadata", async () => {
     const { POST } = await import("@/app/api/mcp/route");
     const res = await POST(rpc("tools/list"));
@@ -57,12 +57,11 @@ describe.skipIf(!process.env.CLERK_SECRET_KEY || !process.env.NEXT_PUBLIC_CLERK_
     expect(res.headers.get("access-control-expose-headers")).toContain("WWW-Authenticate");
   });
 
-  it("serves protected-resource metadata naming Clerk as the authorization server", async () => {
+  it("serves protected-resource metadata naming this app as the authorization server", async () => {
     const { GET } = await import("@/app/.well-known/oauth-protected-resource/api/mcp/route");
-    const res = await GET(new Request("http://localhost:3000/.well-known/oauth-protected-resource/api/mcp"));
-    const meta = await res.json();
+    const meta = await GET().json();
     expect(meta.resource).toBe("http://localhost:3000/api/mcp");
-    expect(meta.authorization_servers[0]).toMatch(/^https:\/\/.+clerk/);
-    expect(meta.scopes_supported).toEqual(["profile", "email"]);
+    expect(meta.authorization_servers).toEqual(["http://localhost:3000/api/auth"]);
+    expect(meta.scopes_supported).toEqual(["profile", "email", "offline_access"]);
   });
 });

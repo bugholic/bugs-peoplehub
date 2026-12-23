@@ -2,23 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_notification_events";
 // Clerk: active org for the scoped client, and org memberships (u_hr is an org admin).
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ orgId: ORG }),
-  clerkClient: async () => ({
-    organizations: {
-      getOrganizationMembershipList: async () => ({
-        data: [
-          { role: "org:admin", publicUserData: { userId: "u_hr" } },
-          { role: "org:manager", publicUserData: { userId: "u_mgr" } },
-          { role: "org:member", publicUserData: { userId: "u_emp" } },
-          { role: "org:member", publicUserData: { userId: "u_solo" } },
-          { role: "org:member", publicUserData: { userId: "u_ops" } },
-        ],
-      }),
-    },
-  }),
-}));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
+import { deleteUsers, seedMembers } from "./seed-org";
 import { db, dbUnscoped } from "../db";
 import { applyLeave, approveLeave } from "../leave";
 import { employeesWithPermission } from "../access-roles";
@@ -26,7 +12,10 @@ import { listNotifications } from "../notifications";
 import { onBalanceAdjusted, onLeaveDecided, onLeaveSubmitted, onRemoteSubmitted } from "../notification-events";
 import { parseIsoDate, todayIso } from "../dates";
 
+const ROLES = { u_hr: "admin", u_mgr: "manager", u_emp: "member", u_solo: "member", u_ops: "member" };
+
 async function cleanup() {
+  await deleteUsers(Object.keys(ROLES));
   const where = { organizationId: ORG };
   await dbUnscoped.notification.deleteMany({ where });
   await dbUnscoped.remoteWorkRequest.deleteMany({ where });
@@ -58,6 +47,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notification events (T8, against the
 
   beforeAll(async () => {
     await cleanup();
+    await seedMembers(ORG, ROLES);
     cl = (await db.leaveType.create({ data: { name: "Casual", code: "CL", annualQuota: 12 } })).id;
     const role = await db.accessRole.create({ data: { name: "Ops", permissions: ["attendance.remote_approve"] } });
     const mk = async (n: string, extra: Record<string, unknown> = {}) =>
@@ -77,7 +67,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notification events (T8, against the
     await dbUnscoped.$disconnect();
   });
 
-  it("resolves who holds a permission from Clerk roles and custom roles", async () => {
+  it("resolves who holds a permission from organization roles and custom roles", async () => {
     expect(new Set(await employeesWithPermission(ORG, "leave.approve_all"))).toEqual(new Set([hr]));
     expect(new Set(await employeesWithPermission(ORG, "attendance.remote_approve"))).toEqual(new Set([hr, ops]));
     expect(new Set(await employeesWithPermission(ORG, "leave.approve_team"))).toEqual(new Set([hr, mgr]));

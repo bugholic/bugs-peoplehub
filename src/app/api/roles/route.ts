@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, route, readJson } from "@/lib/authz";
 import { accessRoleSchema } from "@/lib/validators";
-import { assertUniqueRoleName, clerkRolesByUser, organizationRoleDefaults, serializeAccessRole, serializeBuiltInRoles } from "@/lib/access-roles";
+import { assertUniqueRoleName, orgRolesByUser, organizationRoleDefaults, serializeAccessRole, serializeBuiltInRoles } from "@/lib/access-roles";
 import type { Role } from "@/lib/session";
 
 /**
@@ -12,7 +12,7 @@ import type { Role } from "@/lib/session";
  */
 export const GET = route(async () => {
   const session = await requireSession("ADMIN");
-  const [roles, employees, clerkRoles, defaults] = await Promise.all([
+  const [roles, employees, orgRoles, defaults] = await Promise.all([
     db.accessRole.findMany({
       orderBy: { name: "asc" },
       include: { _count: { select: { employees: { where: { status: "ACTIVE" } } } } },
@@ -32,11 +32,11 @@ export const GET = route(async () => {
       },
       orderBy: { firstName: "asc" },
     }),
-    clerkRolesByUser(session.organizationId),
+    orgRolesByUser(session.organizationId),
     organizationRoleDefaults(session.organizationId),
   ]);
 
-  const orgRoleOf = (e: { clerkUserId: string | null }): Role => (e.clerkUserId && clerkRoles.get(e.clerkUserId)) || "EMPLOYEE";
+  const orgRoleOf = (e: { clerkUserId: string | null }): Role => (e.clerkUserId && orgRoles.get(e.clerkUserId)) || "EMPLOYEE";
   const usingBuiltIn = (role: Role) => employees.filter((e) => orgRoleOf(e) === role && (role === "ADMIN" || !e.accessRoleId)).length;
 
   return NextResponse.json({

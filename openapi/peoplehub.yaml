@@ -35,7 +35,13 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: ph_session
+      name: better-auth.session_token
+      description: Better Auth web session (`__Secure-` prefixed over HTTPS). The active organization is stored on the session.
+    mobileBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Clerk session token, accepted only until the mobile app moves to Better Auth.
   schemas:
     CalendarEvent:
       type: object
@@ -86,7 +92,7 @@ components:
         userId: { type: string }
         employeeId: { type: string }
         organizationId: { type: string }
-        role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE], description: "Clerk org role. ADMIN always holds every permission." }
+        role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE], description: "Organization role. ADMIN always holds every permission." }
         name: { type: string }
         accessRole:
           type: object
@@ -640,42 +646,124 @@ components:
 
 security:
   - sessionCookie: []
+  - mobileBearer: []
 
 paths:
-  /api/auth/login:
+  # /api/auth/* (sign-up, sign-in, verification, password reset, organization switching and invitation
+  # acceptance, OAuth for MCP clients) is served by Better Auth (src/lib/auth.ts) and follows its own contract.
+  /api/organization/members:
+    get:
+      tags: [Auth]
+      summary: Members of the active organization (org.members)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: string }
+                        name: { type: string }
+                        email: { type: string }
+                        role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE] }
+                        isOwner: { type: boolean }
+                        isSelf: { type: boolean }
+                        joinedAt: { type: string, format: date-time }
+        "403": { description: Forbidden }
     post:
       tags: [Auth]
-      summary: Sign in with email and password
-      security: []
+      summary: Add an existing user on the company email domain (org.members; only admins add admins)
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [email]
               properties:
                 email: { type: string, format: email }
-                password: { type: string }
+                role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE], default: EMPLOYEE }
       responses:
-        "200":
-          description: Signed in; sets the ph_session cookie
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  session: { $ref: "#/components/schemas/Session" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "422": { $ref: "#/components/responses/ValidationError" }
+        "201": { description: Added }
+        "400": { description: "DOMAIN_NOT_SET or EMAIL_DOMAIN_MISMATCH" }
+        "404": { description: No account with this email }
+        "409": { description: ALREADY_MEMBER }
+    patch:
+      tags: [Auth]
+      summary: Change a member's organization role (org admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role]
+              properties:
+                userId: { type: string }
+                role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE] }
+      responses:
+        "200": { description: Changed }
+        "400": { description: SELF_CHANGE }
+        "403": { description: "Not an admin, or the target is the owner" }
+        "404": { description: Member not found }
+        "409": { description: LAST_ADMIN }
+    delete:
+      tags: [Auth]
+      summary: Remove a member (org admins). Their employee record is kept.
+      parameters:
+        - { name: userId, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Removed }
+        "400": { description: "MISSING_ID or SELF_CHANGE" }
+        "403": { description: "Not an admin, or the target is the owner" }
+        "404": { description: Member not found }
+        "409": { description: LAST_ADMIN }
 
-  /api/auth/logout:
+  /api/organization/members/candidates:
+    get:
+      tags: [Auth]
+      summary: Verified users on the company domain who aren't members (org.members)
+      responses:
+        "200": { description: "{ emailDomain, users: [{ id, name, email }] }" }
+
+  /api/organization/invitations:
+    get:
+      tags: [Auth]
+      summary: Pending invitations (org.members)
+      responses:
+        "200": { description: "{ invitations: [{ id, email, role (admin|manager|member), url, createdAt }] }. url is /accept-invitation/{id}." }
     post:
       tags: [Auth]
-      summary: Sign out and clear the session cookie
+      summary: Invite by email; the link is valid 30 days (org.members)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [ADMIN, MANAGER, EMPLOYEE], default: EMPLOYEE }
       responses:
-        "200":
-          description: Signed out
+        "201": { description: "{ id, email, role, url, emailSent }. emailSent=false means the invitation exists but mail failed." }
+        "400": { description: "WEB_SIGN_IN_REQUIRED" }
+        "403": { description: "Plan limit reached, or a non-admin inviting an admin" }
+        "409": { description: "ALREADY_MEMBER or ALREADY_INVITED" }
+    delete:
+      tags: [Auth]
+      summary: Revoke a pending invitation (org.members)
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Revoked }
+        "404": { description: No pending invitation with that id }
 
   /api/notifications:
     get:
@@ -1150,7 +1238,7 @@ paths:
     get:
       tags: [Auth]
       summary: The caller's upcoming Google Calendar events for the home screen (next 7 days)
-      description: Opt-in. Until the caller says yes (PUT /api/calendar/preference) status is not_asked and Google is never called. After opting in, the client requests the read-only scope on the caller's Google account via Clerk (externalAccount.reauthorize / user.createExternalAccount with additionalScopes = scope) whenever status is needs_permission. Own calendar only; nothing is stored.
+      description: Opt-in. Until the caller says yes (PUT /api/calendar/preference) status is not_asked and Google is never called. After opting in, the client requests the read-only scope on the caller's Google account via Better Auth (authClient.linkSocial with scopes = [scope]) whenever status is needs_permission. Own calendar only; nothing is stored.
       responses:
         "200":
           description: OK

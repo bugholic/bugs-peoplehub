@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
-import { auth, type User } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { db, runAsOrganization } from "./db";
 import { ApiError, badRequest, forbidden, unauthorized } from "./errors";
 import { provisionEmployee } from "./provision";
+import { getRequestIdentity, type RequestUser } from "./request-auth";
 import { roleFromOrgRole, type Role, type Session } from "./session";
 import { effectivePermissions, type Permission } from "./permissions";
 import { organizationRoleDefaults } from "./access-roles";
@@ -27,7 +27,7 @@ type Resolved =
   | { status: "ok"; session: Session };
 
 /**
- * The Session for Clerk user `userId` in organization `orgId`: links or provisions their
+ * The Session for auth user `userId` in organization `orgId`: links or provisions their
  * Employee record and resolves permissions. The tenant-scoped db must already be bound to
  * `orgId` (it is in a signed-in request; the MCP endpoint binds it with runAsOrganization).
  * Null when the member has no active employee record.
@@ -36,10 +36,10 @@ export async function sessionForMember(
   userId: string,
   orgId: string,
   orgRole: string | null | undefined,
-  loadUser?: () => Promise<User | null>,
+  user?: RequestUser | null,
 ): Promise<Session | null> {
   const linked = await db.employee.findFirst({ where: { clerkUserId: userId }, include: { accessRole: true, designation: { select: { name: true } } } });
-  const employee = linked ?? (await provisionEmployee(userId, orgId, loadUser));
+  const employee = linked ?? (await provisionEmployee(userId, orgId, user));
   if (!employee || employee.status !== "ACTIVE") return null;
 
   // A directory record linked just now may already have had a role assigned by an admin.
@@ -54,7 +54,7 @@ export async function sessionForMember(
     getPlanAccess(orgId),
     role !== "ADMIN" && !accessRole ? organizationRoleDefaults(orgId) : undefined,
   ]);
-  // Clerk org admins can't be narrowed by a custom role, so an org can never lock itself out.
+  // Organization admins can't be narrowed by a custom role, so an org can never lock itself out.
   const permissions = effectivePermissions(role, accessRole?.permissions, roleDefaults);
 
   return {
@@ -75,18 +75,17 @@ export async function sessionForMember(
 }
 
 /**
- * Clerk proves who the person is and which organization is active (and their org
- * role); our DB holds that organization's Employee record. Memoised per request.
- * The employee lookup is DB-only after the first visit; Clerk's API is called
- * only to provision a new member (see provisionEmployee).
+ * The auth layer proves who the person is and which organization is active (and
+ * their org role); our DB holds that organization's Employee record. Memoised per
+ * request. The employee lookup is DB-only after the first visit.
  */
 const resolve = cache(async (): Promise<Resolved> => {
-  const { userId, orgId, orgRole } = await auth();
-  if (!userId) return { status: "signed-out" };
-  if (!orgId) return { status: "no-org" };
+  const identity = await getRequestIdentity();
+  if (!identity) return { status: "signed-out" };
+  if (!identity.organizationId) return { status: "no-org" };
   let session: Session | null;
   try {
-    session = await sessionForMember(userId, orgId, orgRole);
+    session = await sessionForMember(identity.userId, identity.organizationId, identity.orgRole, identity.user ?? undefined);
   } catch (err) {
     // Provisioning a brand-new employee may hit the plan's cap; surface it as its own state.
     if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") return { status: "plan-limit" };

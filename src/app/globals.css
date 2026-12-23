@@ -227,3 +227,96 @@ input[type="month"] {
 .org-tree > ul > li::before,
 .org-tree > ul > li::after { display: none; }
 
+
+/* People in the sign-in street and at the check-in desk (src/components/office-scene.tsx). */
+.commuter {
+  animation: commute linear infinite;
+}
+.walker-bob {
+  animation: walker-bob 0.35s ease-in-out infinite alternate;
+}
+.walker-leg-front,
+.walker-leg-back,
+.walker-arm {
+  animation: walker-swing 0.7s ease-in-out infinite alternate;
+}
+.walker-leg-back {
+  animation-direction: alternate-reverse;
+}
+.walker-arm {
+  animation-name: walker-swing-arm;
+}
+.desk-walk-in {
+  animation: desk-walk-in 1.6s linear both;
+}
+.desk-walk-out {
+  animation: desk-walk-out 1.6s 0.2s linear both;
+}
+.desk-sit {
+  animation: desk-sit 0.45s 1.5s ease-out both;
+}
+.desk-stand {
+  animation: desk-stand 0.2s ease-in both;
+}
+.desk-typing {
+  animation: desk-typing 0.28s 2s ease-in-out infinite alternate;
+}
+
+@keyframes commute {
+  from { transform: translateX(-200px); }
+  to { transform: translateX(calc(100vw + 200px)); }
+}
+@keyframes walker-bob {
+  to { transform: translateY(-2px); }
+}
+@keyframes walker-swing {
+  from { transform: rotate(26deg); }
+  to { transform: rotate(-26deg); }
+}
+@keyframes walker-swing-arm {
+  from { transform: rotate(10deg); }
+  to { transform: rotate(-14deg); }
+}
+@keyframes desk-walk-in {
+  0% { transform: translate(-70px, 21px); opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translate(66px, 21px); opacity: 0; }
+}
+@keyframes desk-walk-out {
+  0% { transform: translate(66px, 21px); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: translate(-70px, 21px); opacity: 0; }
+}
+@keyframes desk-sit {
+  from { opacity: 0; transform: translateY(-9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes desk-stand {
+  to { opacity: 0; transform: translateY(-9px); }
+}
+@keyframes desk-typing {
+  to { transform: translateY(-1.5px); }
+}
+
+/* No walking when motion is reduced: people stand still and the desk just fills or empties. */
+@media (prefers-reduced-motion: reduce) {
+  .commuter {
+    animation: none;
+    transform: translateX(var(--rest));
+  }
+  .walker-bob,
+  .walker-leg-front,
+  .walker-leg-back,
+  .walker-arm,
+  .desk-typing {
+    animation: none;
+  }
+  .desk-walk-in,
+  .desk-walk-out {
+    display: none;
+  }
+  .desk-sit,
+  .desk-stand {
+    animation-delay: 0s;
+  }
+}

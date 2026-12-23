@@ -1,0 +1,46 @@
+# PeopleHub
+
+Multi-tenant HRMS: employee directory, attendance, leave, holidays, notifications, roles, platform plans and an MCP server. History and reasoning live in [`DEVLOG.md`](./DEVLOG.md); structure in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+
+## Setup
+
+1. `npm install`
+2. Create `.env` with the variables below. For a local database, put `DATABASE_URL` and `DIRECT_URL` in `.env.local` (it overrides `.env`) and run Postgres in Podman:
+   `podman run -d --name peoplehub-db -e POSTGRES_USER=peoplehub -e POSTGRES_PASSWORD=peoplehub -e POSTGRES_DB=peoplehub -p 127.0.0.1:5434:5432 -v peoplehub-data:/var/lib/postgresql/data docker.io/library/postgres:16` (later: `podman start peoplehub-db`)
+   For local mail: `podman run -d --name peoplehub-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 docker.io/axllent/mailpit --smtp-auth-accept-any --smtp-auth-allow-insecure`, then `EMAIL_PROVIDER=smtp`, `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_SECURE=false` (any user/password) in `.env.local`; read mail at http://localhost:8025. `BETTER_AUTH_URL` must match the port `npm run dev` uses.
+3. `npx prisma migrate deploy`
+4. `npm run dev` → http://localhost:3000
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `npm run dev` / `build` / `start` | Develop, build, serve |
+| `npm test` | Vitest. DB tests run only when `DATABASE_URL` is set and create throwaway rows: never point it at production |
+| `npm run lint`, `npx tsc --noEmit` | Static checks |
+| `npm run db:seed` | Demo data |
+| `npm run auth:import` | Clerk → Better Auth import, dry run (`-- --apply` writes) |
+| `npm run email:test -- you@example.com` | Check mail settings |
+
+## Environment variables (names only)
+
+- Database: `DATABASE_URL`, `DIRECT_URL`
+- Auth: `BETTER_AUTH_URL` (public origin), `BETTER_AUTH_SECRET` (falls back to `SESSION_SECRET`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (fall back to `CLIENT_ID`, `CLIENT_SECRET`), `AUTH_ALLOW_NEW_USERS`, `AUTH_ALLOW_ORG_CREATION`, `MCP_RESOURCE_URL`
+- Mobile bridge / import: `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLERK_AUTHORIZED_PARTIES`
+- Email: `EMAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `SECRETS_KEY`
+- Jobs and platform: `CRON_SECRET`, `PLATFORM_ADMIN_EMAILS`
+- Storage: `SUPABASE_*`, `STORAGE_REGION`
+- Mobile download link: `NEXT_PUBLIC_ANDROID_APK_URL`
+
+## Changelog
+
+- 2026-12-23: Signed-out pages have a centred panel with animated commuters; the dashboard check-in card shows a desk that fills on check-in.
+- 2026-12-23: On desktop the check-in desk sits between the clock and the timer ring.
+- 2026-12-23: Larger check-in desk, placed beside the clock.
+- 2026-12-23: Bigger commuters and buildings on the signed-out pages, scaling with window height.
+- 2026-12-23: Sign-in card: new heading, employee avatar and a Google icon on the Google button.
+- 2026-12-23: Password link reworded to "Reset or create your password".
+- 2026-12-23: Check-in card: the circular timer was replaced by the timer on the desk monitor; the desk keeps one size across check-in and check-out.
+- 2026-12-23: `npm run db:seed` now reads `.env.local` before `.env`; added a local mail catcher to the setup.
+- 2026-12-23: `Organization.slug` got a database default so the previous release keeps working during migration; added local Podman database setup.
+- 2026-12-23: Authentication and organizations moved from Clerk to Better Auth (web and API). Mobile still signs in with Clerk.

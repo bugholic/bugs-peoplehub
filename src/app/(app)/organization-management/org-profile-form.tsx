@@ -6,7 +6,7 @@ import { Alert, Button, Card, CardTitle, Field, Input } from "@/components/ui";
 
 type Org = { name: string; empPrefix: string; createdAt: string };
 
-/** Organization name (editable, synced to Clerk) plus read-only identity facts. */
+/** Organization name (editable, shown in the organization switcher) plus read-only identity facts. */
 export function OrgProfileForm({ plan }: { plan: string }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [name, setName] = useState("");
