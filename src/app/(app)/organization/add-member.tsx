@@ -108,7 +108,7 @@ export function AddMember({ canAddAdmin }: { canAddAdmin: boolean }) {
               {pending.map((i) => (
                 <li key={i.id} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0 truncate">
-                    {i.email} <span className="text-muted-foreground">· {i.role.replace("org:", "")}</span>
+                    {i.email} <span className="text-muted-foreground">· {i.role}</span>
                   </span>
                   <span className="flex shrink-0 gap-2">
                     {i.url && (
@@ -172,7 +172,7 @@ function CandidateRow({ candidate, canAddAdmin, onAdded }: { candidate: Candidat
   );
 }
 
-/** Clerk organization invitation: the invitee gets a link, and accepting it joins them to this organization (no organization is created). */
+/** Email invitation: the invitee gets a link, and accepting it joins them to this organization (no organization is created). */
 function InviteMemberDialog({
   open,
   onOpenChange,
@@ -194,8 +194,12 @@ function InviteMemberDialog({
     setMsg(null);
     setBusy(true);
     try {
-      const inv = await apiFetch<Invitation>("/api/organization/invitations", { method: "POST", body: JSON.stringify({ email, role }) });
-      setMsg({ kind: "success", text: `Invitation sent to ${inv.email}. They join your organization when they open the link.` });
+      const inv = await apiFetch<Invitation & { emailSent: boolean }>("/api/organization/invitations", { method: "POST", body: JSON.stringify({ email, role }) });
+      setMsg(
+        inv.emailSent
+          ? { kind: "success", text: `Invitation sent to ${inv.email}. They join your organization when they open the link.` }
+          : { kind: "error", text: `${inv.email} is invited, but the email didn't send. Copy the link from Pending invitations.` },
+      );
       setEmail("");
       onInvited();
     } catch (err) {

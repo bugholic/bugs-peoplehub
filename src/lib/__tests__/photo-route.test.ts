@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// Who Clerk says is making the request.
+// Who is making the request.
 const who = { userId: "user_a", orgId: "org_test_photoA", orgRole: "org:member" as string | null };
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ ...who }),
-  currentUser: async () => null,
-  clerkClient: async () => ({}),
+vi.mock("../request-auth", () => ({
+  getRequestIdentity: async () => ({ userId: who.userId, organizationId: who.orgId, orgRole: who.orgRole, user: null }),
 }));
 
 import { dbUnscoped } from "../db";

@@ -49,9 +49,9 @@ Journal entry template:
 | Product | Multi-tenant HRMS: employee directory and profiles, attendance (geofenced office or remote sessions, shifts, regularization, remote-work approval), leave (types, balances, combined leave, approvals), holidays, notifications (in-app + email), roles and permissions, platform plans, MCP server for AI assistants. |
 | Web/API repo | This repo, `github.com/bugholic/bugs-peoplehub` (branch `main`), deployed on Vercel (`bugs-peoplehub.vercel.app`). |
 | Mobile repo | `github.com/bugholic/bugs-peoplehub-app` (Expo, sibling folder `../mobile`). It follows the web app; what it must mirror is in [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md). |
-| Framework | Next.js 16 App Router (`src/app`), React 19, Tailwind 4, shadcn-style components in `src/components`. `src/proxy.ts` is the middleware (Clerk only). Read `node_modules/next/dist/docs/` before using Next APIs: this version differs from older docs (see `AGENTS.md`). |
+| Framework | Next.js 16 App Router (`src/app`), React 19, Tailwind 4, shadcn-style components in `src/components`. There is no middleware: each page and route checks auth itself. Read `node_modules/next/dist/docs/` before using Next APIs: this version differs from older docs (see `AGENTS.md`). |
 | Data | PostgreSQL on **Supabase** (since 2026-12-16/17; Neon before, kept as a frozen copy). Prisma 7 (`prisma-client` generator → `src/generated/prisma`, `@prisma/adapter-pg`). Run the Prisma CLI from inside `peoplehub/` (local 7.10.x). |
-| Auth | Clerk (users, organizations, org roles, OAuth for MCP). `src/lib/authz.ts` turns the Clerk user + active org into the app `Session` (employee, role, permissions, plan). |
+| Auth | Better Auth (`src/lib/auth.ts`: email + password, Google, organizations, OAuth server for MCP) since 2026-12-23. `src/lib/request-auth.ts` resolves the caller (web cookie, or a Clerk bearer token from the mobile app); `src/lib/authz.ts` turns that into the app `Session`. See D-40 to D-44. |
 | Tenancy | `src/lib/db.ts`: tenant-scoped Prisma extension adds `organizationId` to every query; `runAsOrganization` / `runAsSession` (AsyncLocalStorage) bind it outside a browser request (cron jobs, MCP). |
 | Permissions | `src/lib/permissions.ts` (catalog, presets, defaults), custom access roles (`AccessRole`), enforced in every route with `requireSession` / `requirePermission`. Org admins always hold everything. |
 | Plans | `src/lib/plans.ts` (modules + employee cap), `src/lib/subscription.ts`; `route()` in `authz.ts` gates each API path by module. Platform console at `/platform` (`PLATFORM_ADMIN_EMAILS`). |
@@ -104,10 +104,43 @@ Journal entry template:
 | D-37 | 2026-12-21 | The **check-out location alone** decides a session's final mode: `checkOut()` runs `matchOfficeAt(location)` and `resolveEndedSessionMode(!!office)` returns `OFFICE` inside an office geofence, `REMOTE` outside all of them (or with no location). Only a `REMOTE` ended mode raises/adds to the day's `RemoteWorkRequest` for HR. A remote check-in checked out inside an office becomes `OFFICE` with no remote request. Partly supersedes the check-in-only mode rule in D-04. | HR should review time punched out away from the office even when the person had checked in at an office geofence; an office check-out is just an office check-out. | `src/lib/attendance.ts` (`checkOut`, `resolveEndedSessionMode`), `src/lib/__tests__/attendance.test.ts`, `prisma/schema.prisma` |
 | D-38 | 2026-12-22 | Sessions still open 6 hours after their shift's scheduled end are force-logged-out at **shift end + 6h**, recorded from the **check-in location only**: the session keeps its check-in mode/office and copies its check-in coordinates, so no remote-work request is raised; the log gets `AttendanceLog.autoLogout` (with `autoClosed`) and an `ATTENDANCE_AUTO_LOGGED_OUT` notification. Runs every 5 minutes via `/api/cron/attendance-logout` (`.github/workflows/attendance-auto-logout.yml`, same pattern as D-25) and in the daily job; people without a shift stay on the existing 16h auto-close. A later approved regularization or admin edit clears `autoLogout`. | People forget to check out; after a 6h grace the system closes the day, and since no trustworthy location exists at that time the check-in location is the only defensible one. | `src/lib/jobs/attendance.ts` (`autoLogoutAfterShift`), `src/app/api/cron/attendance-logout`, `.github/workflows/attendance-auto-logout.yml`, `prisma/migrations/20261225000000_attendance_auto_logout` |
 | D-39 | 2026-12-22 | Organizations choose which notification types send emails via an **opt-out list** `Organization.emailDisabledTypes String[] @default([])` (empty = all on), edited on Settings → Emails sent (`GET`/`PUT /api/organization/email/types`, `org.email`). `notify()` always creates the in-app notification; only `emailNotification()` checks the list. Wording lives in `src/lib/notification-catalog.ts` (one entry per `NOTIFICATION_TYPES` value, with group/label/description). Test emails ignore the list. | Admin asked to see every action that sends email and turn off the ones they don't want; an opt-out list keeps existing organizations and tests unchanged (all on by default), and keeping in-app notifications avoids silently losing records. | `src/lib/notification-catalog.ts`, `src/lib/notifications.ts`, `src/lib/email/settings.ts`, `src/app/api/organization/email/types/route.ts`, `src/app/(app)/settings/email-events-setting.tsx`, `prisma/migrations/20261225010000_org_email_types` |
+| D-40 | 2026-12-23 | Auth moves from Clerk to **Better Auth** for web and API; Clerk user and organization IDs are kept and the `Organization` table is shared with the organization plugin. Supersedes the Clerk parts of D-10 and D-36 (roles now come from `Member.role`). | Own the identity data and drop the hosted dependency; keeping IDs means no `Employee` or tenant rows change. | `src/lib/auth.ts`, `prisma/migrations/20261226000000_better_auth`, `scripts/import-clerk.ts` |
+| D-41 | 2026-12-23 | The mobile app stays on Clerk for now: `/api` accepts its Clerk bearer token, but membership and role come from our `Member` table once the user is imported. New users and organizations are off unless `AUTH_ALLOW_NEW_USERS` / `AUTH_ALLOW_ORG_CREATION` are `true` (invitations always work). | Web ships without waiting for mobile; a user or organization that exists only here can't use the mobile app. | `src/lib/request-auth.ts`, `src/lib/auth.ts` |
+| D-42 | 2026-12-23 | Membership, role and invitation writes go through the app's own routes (PeopleHub permissions), writing Better Auth's tables directly. The Better Auth `manager` and `member` roles have no organization rights. | `/api/auth/organization/*` is public; rights there would let someone skip app permission, plan-limit and domain checks. | `src/lib/members.ts`, `src/app/api/organization/*` |
+| D-43 | 2026-12-23 | Optional `string[]` fields of the OAuth provider are `Json?` columns, written through `authDb`. | The provider treats `null` (unrestricted) differently from `[]`, which a Prisma list can't hold. | `src/lib/auth-db.ts`, `prisma/migrations/20261226010000_oauth_provider` |
+| D-44 | 2026-12-23 | `jwt({ disableSettingJwtHeader: true })`: sessions never sign a JWT; only OAuth tokens do. | Otherwise every `getSession()` reads and decrypts the signing key, and a changed secret breaks every page. | `src/lib/auth.ts` |
+
+| D-45 | 2026-12-23 | `Organization.slug` has a database default (`gen_random_uuid()::text`). | The release running during a migration doesn't send `slug`; without a default its organization inserts fail until the new release is deployed. | `prisma/schema.prisma`, `prisma/migrations/20261226000000_better_auth` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-23: Clerk replaced by Better Auth (web and API)
+
+**Changed**
+- **Identity:** `auth()` / `clerkClient()` → `getRequestIdentity()` and Prisma queries on `User`, `Session`, `Account`, `Member`, `Invitation`. `src/proxy.ts` and `ClerkProvider` removed.
+- **UI:** Clerk components → own pages (`/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/accept-invitation/[id]`, `/select-org`, `/consent`, `/account`), an organization switcher in the sidebar and a Members list (role change, remove) on `/organization`.
+- **Integrations:** Google Calendar tokens from `Account` via `auth.api.getAccessToken`; MCP OAuth served by this app; platform console no longer syncs from Clerk.
+- **Import:** `npm run auth:import` (dry run) / `-- --apply`.
+- **Mobile:** untouched (D-41).
+
+- **Migration safety:** `Organization.slug` was `NOT NULL` with no default, which would have broken organization inserts from the old release between `migrate deploy` and deploy → database default added (D-45).
+- **Local database:** Podman container `peoplehub-db` (Postgres 16, port 5434, volume `peoplehub-data`), selected by `.env.local`. Old schema + seed (1 organization, 30 employees) → `pg_dump`, test restore, `migrate deploy`: same counts afterwards. An old-release insert without `slug` succeeded. `auth:import` dry run against the Clerk test instance: 14 users, 4 organizations, 14 memberships; one organization has no importable admin. Not applied.
+
+- **Local run:** `auth:import -- --apply` against the local database (14 users, 4 organizations, 14 memberships, 13 Google accounts). `prisma/seed.ts` loaded only `.env` (production) → now `.env.local` first, like the import script. Mail goes to a Mailpit container `peoplehub-mail` (SMTP 1025, UI 8025).
+
+- **Sign-in scene (user request):** `AuthShell` (all signed-out pages) was a brand panel beside the form → a centred card above a street of commuters with briefcases and rolling suitcases. **Check-in desk:** `TodayCard` (beside the clock; its monitor shows time worked, replacing the progress ring) and the mobile-web `PunchCard` show `DeskScene`: empty while `today.openSince` is unset; on check-in a person walks in, sits and types; on check-out they leave. Inline SVG + CSS keyframes (`src/components/office-scene.tsx`, `globals.css`), still under reduced motion. Checked with screenshots of `/sign-in` and a static render of both desk states; the signed-in dashboard itself wasn't viewed.
+
+**Decisions:** D-40 to D-45 (new)
+
+**Key files:** `src/lib/{auth,auth-client,auth-db,request-auth,members,clerk-import}.ts`, `src/app/api/organization/*`, `src/app/api/mcp/route.ts`, `prisma/migrations/2026122601*`, `scripts/import-clerk.ts`, `openapi/peoplehub.yaml`
+
+**Commits:** none yet
+
+**Verified:** `tsc`, `eslint` (0 errors), `next build`, all migrations from scratch on a throwaway local Postgres, `vitest` 321 passed / 2 failed / 6 skipped (the 2 failures, in `attendance-jobs` and `email-settings`, also fail on the previous commit), a scripted live run of 41 checks (sign-up gate, verification, organization, invitations, roles, password reset, MCP OAuth) and 7 UI flows in headless Chrome. Not tested: Google sign-in and Calendar consent (needs real OAuth), the import against Clerk, a real MCP client, the mobile app.
+
+**Follow-ups (cutover):** set `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET`; add `<url>/api/auth/callback/google` to the Google OAuth client; configure `EMAIL_PROVIDER` (verification and reset mail need it); back up, `prisma migrate deploy`, `npm run auth:import` then `-- --apply`, deploy, send new links to pending invitees. Not built: organization logo upload and "leave organization" (both came with Clerk's screens).
 
 ### 2026-12-22: 6-hour auto-logout after shift end
 
@@ -288,8 +321,9 @@ Journal entry template:
 ## 4. Open items
 
 - **Roadmap:** T19 leave policy rules; T22 audit log; T23–T28 offboarding, onboarding, documents, bulk import/export, reports, payroll export; F1 browser click-through; F2 mobile catch-up; F4 Expo push. See [`TODO.md`](./TODO.md).
-- **MCP:** Dynamic client registration in Clerk; whether `org.mcp` should be on by default for employees (needed for the self-service tools without a custom role).
-- **Environment:** `CRON_SECRET` (Vercel + GitHub secrets), `SECRETS_KEY`, `PLATFORM_ADMIN_EMAILS`, `NEXT_PUBLIC_ANDROID_APK_URL`, Google OAuth credentials in Clerk for Calendar.
+- **Auth:** move `../mobile` to Better Auth, then remove the Clerk bridge and `@clerk/backend`; organization logo upload; leave organization.
+- **MCP:** Whether `org.mcp` should be on by default for employees (needed for the self-service tools without a custom role).
+- **Environment:** `CRON_SECRET` (Vercel + GitHub secrets), `SECRETS_KEY`, `PLATFORM_ADMIN_EMAILS`, `NEXT_PUBLIC_ANDROID_APK_URL`, Google OAuth client (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) for sign-in and Calendar.
 - **Testing:** DB tests need a non-production `DATABASE_URL`; nothing from 2026-12-21 has been run against a database.
 
 ---
@@ -300,9 +334,28 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_50 commits, last `e813b98` on 2026-12-22._
+_51 commits, last `d5ba5a0` on 2026-12-22._
 
 ### 2026-12-22
+
+- **`d5ba5a0`** Let org admins choose which actions send email _(bugholic, 19:39)_
+  <details><summary>13 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261225010000_org_email_types/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - added: `src/app/(app)/settings/email-events-setting.tsx`
+  - modified: `src/app/(app)/settings/page.tsx`
+  - added: `src/app/api/organization/email/types/route.ts`
+  - modified: `src/lib/__tests__/email-settings.test.ts`
+  - added: `src/lib/__tests__/notification-catalog.test.ts`
+  - modified: `src/lib/email/settings.ts`
+  - added: `src/lib/notification-catalog.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
 
 - **`e813b98`** Auto-logout sessions 6h after shift end from check-in location _(bugholic, 19:24)_
   > Why: employees who forget to check out stayed on the clock until the daily 16h auto-close; the team wants a 6-hour grace after shift end, a tagged record, and a check-out that uses the check-in location only.

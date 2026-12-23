@@ -1,26 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { auth } from "@clerk/nextjs/server";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@/generated/prisma/client";
+import { dbUnscoped } from "./prisma";
 import { ApiError } from "./errors";
+import { getRequestIdentity } from "./request-auth";
 
-function createClient() {
-  const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
-  return new PrismaClient({ adapter });
-}
-
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
-
-/**
- * Raw client with NO tenant filtering. Only for code that legitimately spans
- * organizations (seed scripts, one-off maintenance). Request code uses `db`.
- */
-export const dbUnscoped = globalForPrisma.prisma ?? createClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = dbUnscoped;
+export { dbUnscoped };
 
 /**
  * Explicit tenant for code that runs outside a signed-in request (cron jobs). Request code
- * never sets it, so there the org always comes from Clerk's auth().
+ * never sets it, so there the org always comes from the authenticated request identity.
  */
 const orgContext = new AsyncLocalStorage<{ organizationId: string }>();
 
@@ -35,20 +22,39 @@ export function runAsOrganization<T>(organizationId: string, fn: () => Promise<T
 async function activeOrgId(): Promise<string> {
   const bound = orgContext.getStore();
   if (bound) return bound.organizationId;
-  const { orgId } = await auth();
-  if (!orgId) throw new ApiError(403, "NO_ORGANIZATION", "Select an organization to continue");
-  return orgId;
+  const identity = await getRequestIdentity();
+  if (!identity?.organizationId) throw new ApiError(403, "NO_ORGANIZATION", "Select an organization to continue");
+  return identity.organizationId;
 }
 
-/** The organization the tenant-scoped client is bound to right now (job context, else the Clerk session). */
+/** The organization the tenant-scoped client is bound to right now (job context, else the request identity). */
 export const currentOrganizationId = activeOrgId;
 
 type Json = Record<string, unknown>;
 const withOrg = (data: unknown, organizationId: string) =>
   Array.isArray(data) ? data.map((d) => ({ ...d, organizationId })) : { ...(data as Json), organizationId };
 
-// Platform-owned tables: keyed by Clerk org id or globally, never tenant-stamped. Use dbUnscoped.
-const PLATFORM_MODELS = new Set(["Organization", "Plan", "Subscription", "SubscriptionEvent"]);
+// Platform-owned and identity tables: not tenant-stamped. Use dbUnscoped.
+const PLATFORM_MODELS = new Set([
+  "Organization",
+  "Plan",
+  "Subscription",
+  "SubscriptionEvent",
+  "User",
+  "Session",
+  "Account",
+  "Verification",
+  "Member",
+  "Invitation",
+  "Jwks",
+  "OauthClient",
+  "OauthResource",
+  "OauthClientResource",
+  "OauthRefreshToken",
+  "OauthAccessToken",
+  "OauthConsent",
+  "OauthClientAssertion",
+]);
 
 /**
  * Tenant-scoped client. Every model carries `organizationId`; this extension
@@ -105,3 +111,4 @@ export const db = dbUnscoped.$extends({
     },
   },
 });
+

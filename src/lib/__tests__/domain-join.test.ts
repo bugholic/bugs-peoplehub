@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { domainProblem, normalizeDomain, verifiedEmailDomains } from "@/lib/domain-join";
 
-const addr = (emailAddress: string, status: string) => ({ emailAddress, verification: { status } });
-
 describe("domain-join rules", () => {
   it("normalizes what admins type", () => {
     expect(normalizeDomain("  @Acme.COM. ")).toBe("acme.com");
@@ -16,8 +14,8 @@ describe("domain-join rules", () => {
     expect(domainProblem("gmail.com")).toMatch(/public email provider/);
   });
 
-  it("only counts verified addresses", () => {
-    const user = { emailAddresses: [addr("a@Acme.com", "verified"), addr("b@evil.com", "unverified"), addr("c@acme.com", "verified")] };
-    expect(verifiedEmailDomains(user as never)).toEqual(["acme.com"]);
+  it("only counts a verified address", () => {
+    expect(verifiedEmailDomains({ email: "a@Acme.com", emailVerified: true })).toEqual(["acme.com"]);
+    expect(verifiedEmailDomains({ email: "b@evil.com", emailVerified: false })).toEqual([]);
   });
 });

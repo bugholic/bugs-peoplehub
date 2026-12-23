@@ -15,7 +15,7 @@ type Row = {
 const rows: Row[] = [];
 let seq = 0;
 
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: "user_1", orgId: "org_1" }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ userId: "user_1", organizationId: "org_1" }) }));
 vi.mock("@/lib/db", () => ({
   db: {
     idempotentRequest: {

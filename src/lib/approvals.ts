@@ -1,5 +1,5 @@
 import { currentOrganizationId, db } from "./db";
-import { clerkRolesByUser, employeesWithPermission, organizationRoleDefaults } from "./access-roles";
+import { orgRolesByUser, employeesWithPermission, organizationRoleDefaults } from "./access-roles";
 import { effectivePermissions, type RoleDefaults } from "./permissions";
 import { notify } from "./notifications";
 import { formatDate } from "./dates";
@@ -54,7 +54,7 @@ function roleLookup() {
   let ctx: Promise<RoleContext> | null = null;
   return async () =>
     (ctx ??= currentOrganizationId().then(async (id) => {
-      const [roles, defaults] = await Promise.all([clerkRolesByUser(id), organizationRoleDefaults(id)]);
+      const [roles, defaults] = await Promise.all([orgRolesByUser(id), organizationRoleDefaults(id)]);
       return { roles, defaults };
     }));
 }

@@ -1,13 +1,13 @@
-import { clerkClient } from "@clerk/nextjs/server";
-import { clerkInstrumentHandler, isClerkAuthInfo } from "@clerk/mcp-tools/next";
+import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "mcp-handler";
-import { mcpAuthOptions } from "@/lib/mcp/config";
+import { auth } from "@/lib/auth";
+import { MCP_SCOPES, mcpResourceUrl } from "@/lib/mcp/config";
 import { McpSessionError, resolveMcpSession } from "@/lib/mcp/session";
 import { registerPeopleHubTools, SERVER_INFO, SERVER_INSTRUCTIONS } from "@/lib/mcp/server";
 
 /**
  * MCP endpoint (Streamable HTTP) so an AI assistant (Claude, ChatGPT, Cursor...) can set up the
- * company on the user's behalf. Clerk is the OAuth authorization server: the client signs the
+ * company on the user's behalf. Better Auth is the OAuth authorization server: the client signs the
  * user in, gets an access token whose audience is this URL, and every tool then runs as that
  * user in their organization (src/lib/mcp/session.ts), with their PeopleHub permissions.
  */
@@ -19,21 +19,26 @@ const handler = createMcpHandler(
         if (!userId) throw new McpSessionError("Sign in to PeopleHub to use this tool.");
         return resolveMcpSession(userId, organization);
       },
-      (authInfo) => (isClerkAuthInfo(authInfo) ? authInfo.extra.userId : undefined),
+      (authInfo) => authInfo?.extra?.userId as string | undefined,
     ),
   { serverInfo: SERVER_INFO, instructions: SERVER_INSTRUCTIONS },
 );
 
-// The same Clerk client the rest of the app uses (passed explicitly instead of the package's lazy import).
-// Logs why a token was refused (never the token): a missing one is just the client's first, unauthenticated request.
-const authed = clerkInstrumentHandler(handler, {
-  ...mcpAuthOptions,
-  clerkClient: () => clerkClient(),
-  onAuthFailure: (failure, req) => {
-    if (failure.reason === "missing_token") return;
-    console.warn(`MCP auth failed: ${failure.reason}`, { origin: new URL(req.url).origin, code: failure.cause?.code, message: failure.cause?.message });
+// Verifies signature, issuer, audience, expiry and scopes, then hands mcp-handler the caller.
+const authed = requireMcpAuth(
+  auth,
+  (req, claims) => {
+    (req as Request & { auth?: unknown }).auth = {
+      token: req.headers.get("authorization")?.replace(/^\S+\s+/, "") ?? "",
+      clientId: String(claims.azp ?? claims.client_id ?? ""),
+      scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
+      expiresAt: claims.exp,
+      extra: { userId: claims.sub },
+    };
+    return handler(req);
   },
-});
+  { resource: mcpResourceUrl(), requiredScopes: MCP_SCOPES },
+);
 
 // Browser-based clients (MCP Inspector) need CORS to read the 401 challenge; tokens are bearer, never cookies.
 const corsHeaders = {

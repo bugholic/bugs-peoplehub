@@ -1,23 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_approval_reminders";
-// No active org from Clerk, as in a cron request: queries must be scoped by runAsOrganization.
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ orgId: null }),
-  clerkClient: async () => ({
-    organizations: {
-      getOrganizationMembershipList: async () => ({
-        data: [
-          { role: "org:admin", publicUserData: { userId: "r_hr" } },
-          { role: "org:manager", publicUserData: { userId: "r_mgr" } },
-          { role: "org:member", publicUserData: { userId: "r_emp" } },
-          { role: "org:member", publicUserData: { userId: "r_solo" } },
-        ],
-      }),
-    },
-  }),
-}));
+// No active org, as in a cron request: queries must be scoped by runAsOrganization.
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: null }) }));
 
+import { deleteUsers, seedMembers } from "./seed-org";
 import { db, dbUnscoped, runAsOrganization } from "../db";
 import { approvalDigest, remindPendingApprovals } from "../jobs/approval-reminders";
 import { parseIsoDate } from "../dates";
@@ -43,7 +30,10 @@ describe("approvalDigest", () => {
 
 const inOrg = <T>(fn: () => Promise<T>) => runAsOrganization(ORG, fn);
 
+const ROLES = { r_hr: "admin", r_mgr: "manager", r_emp: "member", r_solo: "member" };
+
 async function cleanup() {
+  await deleteUsers(Object.keys(ROLES));
   const where = { organizationId: ORG };
   await dbUnscoped.notification.deleteMany({ where });
   await dbUnscoped.remoteWorkRequest.deleteMany({ where });
@@ -65,6 +55,7 @@ describe.skipIf(!process.env.DATABASE_URL)("remindPendingApprovals (T11, against
 
   beforeAll(async () => {
     await cleanup();
+    await seedMembers(ORG, ROLES);
     await inOrg(async () => {
       const cl = (await db.leaveType.create({ data: { name: "Casual", code: "CL", annualQuota: 12 } })).id;
       const mk = async (n: string, extra: Record<string, unknown> = {}) =>
@@ -103,7 +94,7 @@ describe.skipIf(!process.env.DATABASE_URL)("remindPendingApprovals (T11, against
   const digestFor = (id: string) =>
     inOrg(() => db.notification.findMany({ where: { recipientId: id, type: "APPROVALS_PENDING" }, select: { title: true, body: true, link: true } }));
 
-  it("the scoped client refuses to run without an org (no Clerk org in a cron request)", async () => {
+  it("the scoped client refuses to run without an org (no active org in a cron request)", async () => {
     await expect(db.employee.count()).rejects.toMatchObject({ code: "NO_ORGANIZATION" });
   });
 

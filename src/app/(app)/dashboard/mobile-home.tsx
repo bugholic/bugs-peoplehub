@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useOrganization } from "@clerk/nextjs";
+import { authClient } from "@/lib/auth-client";
 import { useEffect, useState } from "react";
 import {
   CircleCheck,
@@ -19,6 +19,7 @@ import {
 import { Alert, Avatar, Button } from "@/components/ui";
 import { formatDuration, formatMinutes, formatTime, parseIsoDate } from "@/lib/dates";
 import { WORK_MODE_LABEL, type PunchAction } from "@/lib/punch";
+import { DeskScene } from "@/components/office-scene";
 import type { MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
 import { PoliciesCard, type Policy } from "./policies-card";
@@ -82,7 +83,7 @@ export function MobileHome({
   onShowCalendar: () => void;
   has: (module: string) => boolean;
 }) {
-  const { organization } = useOrganization();
+  const { data: organization } = authClient.useActiveOrganization();
   const employee = me?.employee ?? null;
   const name = employee ? `${employee.firstName} ${employee.lastName}`.trim() : (me?.session.name ?? "there");
   const first = name.split(" ")[0] || "there";
@@ -374,6 +375,8 @@ function PunchCard({
           {shift ? `${shift.name} ${shift.startTime}–${shift.endTime}` : "No shift set"}
         </p>
       </div>
+
+      <DeskScene seated={onTheClock} className="mx-auto mt-4 block h-28 w-full" />
 
       <Button
         size="lg"
