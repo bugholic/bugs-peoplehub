@@ -167,7 +167,15 @@ export function PlatformConsole() {
                         <Button size="sm" variant="secondary" onClick={() => setAdminsOf(o)}>
                           Admins
                         </Button>
-                        <Button size="sm" variant="ghost" className="text-rose-600 dark:text-rose-400" onClick={() => setDeleting(o)} aria-label={`Delete ${o.name}`}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-600 dark:text-rose-400"
+                          onClick={() => setDeleting(o)}
+                          disabled={o.subscription?.active === true}
+                          title={o.subscription?.active ? "Deactivate the membership before deleting this organization" : undefined}
+                          aria-label={`Delete ${o.name}`}
+                        >
                           Delete
                         </Button>
                       </div>
@@ -612,7 +620,14 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => Promis
             {busy ? "Saving…" : draft.id ? "Save changes" : "Create plan"}
           </Button>
           {draft.id && (
-            <Button type="button" variant="ghost" disabled={busy} onClick={remove} className="text-rose-600 dark:text-rose-400">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy || draft.active}
+              onClick={remove}
+              title={draft.active ? "Deactivate this plan before deleting it" : undefined}
+              className="text-rose-600 dark:text-rose-400"
+            >
               Delete plan
             </Button>
           )}

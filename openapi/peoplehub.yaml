@@ -772,6 +772,7 @@ paths:
     delete:
       tags: [Platform]
       summary: Permanently delete an organization with all its data and files (platform admins). User accounts are kept.
+      description: "Refused while the organization has an active subscription; deactivate its membership first."
       requestBody:
         required: true
         content:
@@ -796,6 +797,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: Not a platform admin }
         "404": { description: Organization not found }
+        "409": { description: ORG_ACTIVE }
         "422": { description: VALIDATION_ERROR }
 
   /api/platform/organizations/{organizationId}/admins:
