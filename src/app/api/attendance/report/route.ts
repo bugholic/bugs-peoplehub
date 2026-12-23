@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requirePermission, route, can } from "@/lib/authz";
+import { requirePermission, route, can, notFound } from "@/lib/authz";
 import { parseQuery } from "@/lib/validators";
-import { getMonth, summarize } from "@/lib/attendance";
+import { getMonthSummaries, summarize } from "@/lib/attendance";
 import { formatMinutes } from "@/lib/dates";
 
 const query = z.object({
@@ -44,12 +44,12 @@ export const GET = route(async (req) => {
     orderBy: { firstName: "asc" },
   });
 
-  const rows = await Promise.all(
-    team.map(async (e) => {
-      const summary = summarize(await getMonth(e.id, q.month));
-      return { empCode: e.empCode, name: `${e.firstName} ${e.lastName}`, ...summary };
-    }),
-  );
+  const summaries = await getMonthSummaries(team.map((e) => e.id), q.month);
+  const rows: Row[] = team.map((e) => {
+    const summary = summaries.get(e.id);
+    if (!summary) throw notFound("Employee");
+    return { empCode: e.empCode, name: `${e.firstName} ${e.lastName}`, ...summary };
+  });
 
   if (q.format === "csv") {
     return new NextResponse(toCsv(rows), {

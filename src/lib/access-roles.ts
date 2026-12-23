@@ -13,6 +13,7 @@ import {
   type RoleDefaults,
 } from "./permissions";
 import { roleFromOrgRole, type Role } from "./session";
+import { organizationSettings } from "./timezone";
 
 export function serializeAccessRole(r: AccessRole & { _count?: { employees: number } }) {
   return {
@@ -27,8 +28,7 @@ export function serializeAccessRole(r: AccessRole & { _count?: { employees: numb
 
 /** The organization's own permissions for the built-in MANAGER / EMPLOYEE roles (`Organization.roleDefaults`). */
 export async function organizationRoleDefaults(organizationId: string): Promise<RoleDefaults> {
-  const org = await dbUnscoped.organization.findUnique({ where: { id: organizationId }, select: { roleDefaults: true } });
-  return parseRoleDefaults(org?.roleDefaults);
+  return parseRoleDefaults((await organizationSettings(organizationId)).roleDefaults);
 }
 
 export const BUILT_IN_ROLE_LABEL: Record<Role, string> = { ADMIN: "Org admin", MANAGER: "Manager", EMPLOYEE: "Member" };

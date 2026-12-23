@@ -12,6 +12,7 @@ import { effectivePermissions, type Permission } from "./permissions";
 import { organizationRoleDefaults } from "./access-roles";
 import { getPlanAccess } from "./subscription";
 import { idempotent } from "./idempotency";
+import { memo, withRequestMemo } from "./request-memo";
 import { MODULE_LABEL, moduleForApiPath, type ModuleKey } from "./plans";
 
 export { ApiError, badRequest, conflict, forbidden, notFound, unauthorized } from "./errors";
@@ -79,22 +80,24 @@ export async function sessionForMember(
  * their org role); our DB holds that organization's Employee record. Memoised per
  * request. The employee lookup is DB-only after the first visit.
  */
-const resolve = cache(async (): Promise<Resolved> => {
-  const identity = await getRequestIdentity();
-  if (!identity) return { status: "signed-out" };
-  if (!identity.organizationId) return { status: "no-org" };
-  let session: Session | null;
-  try {
-    session = await sessionForMember(identity.userId, identity.organizationId, identity.orgRole, identity.user ?? undefined);
-  } catch (err) {
-    // Provisioning a brand-new employee may hit the plan's cap; surface it as its own state.
-    if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") return { status: "plan-limit" };
-    throw err;
-  }
-  if (!session) return { status: "no-employee" };
-  if (!session.plan.active) return { status: "membership-inactive" };
-  return { status: "ok", session };
-});
+const resolve = cache((): Promise<Resolved> =>
+  memo("authz-resolve", async () => {
+    const identity = await getRequestIdentity();
+    if (!identity) return { status: "signed-out" };
+    if (!identity.organizationId) return { status: "no-org" };
+    let session: Session | null;
+    try {
+      session = await sessionForMember(identity.userId, identity.organizationId, identity.orgRole, identity.user ?? undefined);
+    } catch (err) {
+      // Provisioning a brand-new employee may hit the plan's cap; surface it as its own state.
+      if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") return { status: "plan-limit" };
+      throw err;
+    }
+    if (!session) return { status: "no-employee" };
+    if (!session.plan.active) return { status: "membership-inactive" };
+    return { status: "ok", session };
+  }),
+);
 
 /**
  * A session established by something other than the web session cookie or mobile token, today
@@ -206,50 +209,51 @@ type Handler<C> = (req: Request, ctx: C) => Promise<Response>;
 
 /** Wraps a route handler so thrown ApiError / ZodError become JSON error responses. */
 export function route<C = unknown>(fn: Handler<C>): Handler<C> {
-  return async (req, ctx) => {
-    try {
-      // Plan gate: every product API belongs to a module from src/lib/plans.ts. Platform routes
-      // are managed outside organizations and are never gated here.
-      const pathname = new URL(req.url).pathname;
-      if (!pathname.startsWith("/api/platform")) {
-        const mod = moduleForApiPath(pathname, req.method);
-        if (mod) {
-          const session = await getSession();
-          if (session && !session.plan.modules.includes(mod)) {
-            throw new ApiError(
-              403,
-              "PLAN_MODULE_DISABLED",
-              `${MODULE_LABEL[mod]} isn't included in your organization's plan. Ask the platform administrator to upgrade it.`,
-            );
+  return (req, ctx) =>
+    withRequestMemo(async () => {
+      try {
+        // Plan gate: every product API belongs to a module from src/lib/plans.ts. Platform routes
+        // are managed outside organizations and are never gated here.
+        const pathname = new URL(req.url).pathname;
+        if (!pathname.startsWith("/api/platform")) {
+          const mod = moduleForApiPath(pathname, req.method);
+          if (mod) {
+            const session = await getSession();
+            if (session && !session.plan.modules.includes(mod)) {
+              throw new ApiError(
+                403,
+                "PLAN_MODULE_DISABLED",
+                `${MODULE_LABEL[mod]} isn't included in your organization's plan. Ask the platform administrator to upgrade it.`,
+              );
+            }
           }
         }
-      }
-      // Mobile offline sync replays queued writes with their outbox id as Idempotency-Key (src/lib/idempotency.ts).
-      const idempotencyKey = req.headers.get("idempotency-key");
-      if (idempotencyKey && req.method !== "GET" && req.method !== "HEAD") {
-        return await idempotent(req, idempotencyKey, () => fn(req, ctx));
-      }
-      return await fn(req, ctx);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status });
-      }
-      if (err instanceof ZodError) {
-        return NextResponse.json(
-          {
-            error: {
-              code: "VALIDATION_ERROR",
-              message: "Request validation failed",
-              details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        // Mobile offline sync replays queued writes with their outbox id as Idempotency-Key (src/lib/idempotency.ts).
+        const idempotencyKey = req.headers.get("idempotency-key");
+        if (idempotencyKey && req.method !== "GET" && req.method !== "HEAD") {
+          return await idempotent(req, idempotencyKey, () => fn(req, ctx));
+        }
+        return await fn(req, ctx);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status });
+        }
+        if (err instanceof ZodError) {
+          return NextResponse.json(
+            {
+              error: {
+                code: "VALIDATION_ERROR",
+                message: "Request validation failed",
+                details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+              },
             },
-          },
-          { status: 422 },
-        );
+            { status: 422 },
+          );
+        }
+        console.error(err);
+        return NextResponse.json({ error: { code: "INTERNAL", message: "Something went wrong" } }, { status: 500 });
       }
-      console.error(err);
-      return NextResponse.json({ error: { code: "INTERNAL", message: "Something went wrong" } }, { status: 500 });
-    }
-  };
+    });
 }
 
 export async function readJson(req: Request): Promise<unknown> {

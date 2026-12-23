@@ -32,7 +32,7 @@ export const GET = route(async () => {
     },
   });
   const [org, timeZone, defaultShift] = await Promise.all([
-    dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { bannerUrl: true, timeZone: true, yearStartMonth: true } }),
+    dbUnscoped.organization.findUnique({ where: { id: session.organizationId }, select: { name: true, bannerUrl: true, timeZone: true, yearStartMonth: true } }),
     employeeTimeZone(session.employeeId),
     row?.shift ? null : db.shift.findFirst({ where: { isDefault: true }, select: { name: true, startTime: true, endTime: true } }),
   ]);
@@ -73,7 +73,7 @@ export const GET = route(async () => {
     // timeZone: the signed-in person's zone (their location's, else the org's); use it to show times and "today".
     timeZone,
     shift,
-    organization: { bannerUrl: org?.bannerUrl ?? null, timeZone: org?.timeZone ?? timeZone, yearStartMonth: startMonth },
+    organization: { name: org?.name ?? null, bannerUrl: org?.bannerUrl ?? null, timeZone: org?.timeZone ?? timeZone, yearStartMonth: startMonth },
     yearCycle,
   });
 });
