@@ -39,7 +39,7 @@ export const employeeCreateSchema = z.object({
   shiftId: id.optional().nullable(),
 });
 
-// Roles live in Clerk (organization roles), not on the employee record.
+// Roles live on the organization membership, not on the employee record.
 export const employeeUpdateSchema = employeeCreateSchema.partial().extend({
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
 });
@@ -278,7 +278,7 @@ export const organizationSettingsSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
-// Organization profile (Organization management page): the display name, mirrored to the Clerk organization.
+// Organization profile (Organization management page): the display name, shared with Better Auth's organization row.
 export const organizationProfileSchema = z.object({ name: z.string().trim().min(2, "Enter at least 2 characters").max(100) }).strict();
 
 // Organization email sender (src/lib/email/settings.ts). Secrets may be omitted to keep the saved one.

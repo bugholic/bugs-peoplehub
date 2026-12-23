@@ -1,4 +1,5 @@
-import "dotenv/config";
+import { config } from "dotenv";
+config({ path: [".env.local", ".env"], quiet: true });
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { formatEmpCode, orgPrefix } from "../src/lib/emp-code";
@@ -196,7 +197,7 @@ async function main() {
   // Org registry row: fixes the code prefix; the counter continues after the seeded employees.
   await db.organization.upsert({
     where: { id: ORG },
-    create: { id: ORG, name: ORG_NAME, empPrefix: PREFIX, empSerial: plans.length },
+    create: { id: ORG, name: ORG_NAME, slug: `seed-${ORG.toLowerCase()}`, empPrefix: PREFIX, empSerial: plans.length },
     update: { name: ORG_NAME, empPrefix: PREFIX, empSerial: plans.length },
   });
 

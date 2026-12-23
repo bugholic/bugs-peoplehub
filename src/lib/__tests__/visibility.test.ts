@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_visibility";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }), clerkClient: async () => ({}) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 // The routes under test call requireSession(); hand them whoever `viewer` is.
 let viewer: Session;

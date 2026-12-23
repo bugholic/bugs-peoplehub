@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useUser } from "@clerk/nextjs";
+import { authClient, authError } from "@/lib/auth-client";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { Button, Card, CardTitle, Spinner } from "@/components/ui";
 import { CalendarIcon, PinIcon } from "@/components/icons";
@@ -10,7 +10,7 @@ import { GOOGLE_CALENDAR_SCOPE, type CalendarEvent, type CalendarFeed } from "@/
 
 /**
  * Optional "Upcoming events" card. Asks first: nothing is requested from Google until the
- * person says yes here; then Google's own consent screen (through Clerk) grants read-only
+ * person says yes here; then Google's own consent screen (through Better Auth) grants read-only
  * calendar access. See src/lib/calendar.ts.
  */
 export function useCalendarFeed() {
@@ -34,7 +34,6 @@ export function useCalendarFeed() {
 type Calendar = ReturnType<typeof useCalendarFeed>;
 
 export function CalendarCard({ calendar, className }: { calendar: Calendar; className?: string }) {
-  const { user } = useUser();
   const { feed, setFeed, error, setError, reload } = calendar;
   const [busy, setBusy] = useState(false);
 
@@ -51,17 +50,15 @@ export function CalendarCard({ calendar, className }: { calendar: Calendar; clas
     try {
       const next = await setPreference(true);
       if (next.status !== "needs_permission") return;
-      if (!user) throw new Error("Not signed in");
-      const redirectUrl = window.location.href;
-      const google = user.externalAccounts.find((a) => a.provider === "google");
-      const account = google
-        ? await google.reauthorize({ additionalScopes: [next.scope || GOOGLE_CALENDAR_SCOPE], redirectUrl })
-        : await user.createExternalAccount({ strategy: "oauth_google", additionalScopes: [next.scope || GOOGLE_CALENDAR_SCOPE], redirectUrl });
-      const url = account.verification?.externalVerificationRedirectURL;
-      if (url) window.location.assign(url.toString());
-      else await reload(); // already granted
+      // Connects the Google account, or adds the calendar scope to the connected one (incremental consent).
+      const { error } = await authClient.linkSocial({
+        provider: "google",
+        scopes: [next.scope || GOOGLE_CALENDAR_SCOPE],
+        callbackURL: window.location.pathname,
+      });
+      if (error) setError(authError(error));
     } catch (err) {
-      setError(clerkError(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -193,9 +190,4 @@ function dayLabel(iso: string) {
   if (iso === today) return "Today";
   if (iso === tomorrow) return "Tomorrow";
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-}
-
-function clerkError(err: unknown): string {
-  const e = err as { errors?: { longMessage?: string; message?: string }[] };
-  return e?.errors?.[0]?.longMessage ?? e?.errors?.[0]?.message ?? errorMessage(err);
 }

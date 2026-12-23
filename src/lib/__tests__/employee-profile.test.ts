@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_employee_profile";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { maskTail, sectionAccess } from "../profile-fields";

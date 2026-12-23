@@ -1,12 +1,23 @@
-import { metadataCorsHandler, protectedResourceMetadataHandler } from "@clerk/mcp-tools/next";
-import { mcpAuthOptions } from "@/lib/mcp/config";
+import { authBaseUrl, MCP_SCOPES, mcpResourceUrl } from "@/lib/mcp/config";
 
 /**
- * RFC 9728 protected-resource metadata for /api/mcp: tells MCP clients that Clerk is the
- * authorization server and which scopes to ask for. The path is the resource URL's path
- * appended to /.well-known/oauth-protected-resource, as RFC 9728 section 3 builds it.
+ * RFC 9728 protected-resource metadata for /api/mcp: tells MCP clients which authorization server
+ * to use and which scopes to ask for. The path is the resource URL's path appended to
+ * /.well-known/oauth-protected-resource, as RFC 9728 section 3 builds it.
  */
-const handler = protectedResourceMetadataHandler({ ...mcpAuthOptions, properties: { resource_name: "PeopleHub" } });
-const preflight = metadataCorsHandler();
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "*" };
 
-export { handler as GET, preflight as OPTIONS };
+export function GET() {
+  return Response.json(
+    {
+      resource: mcpResourceUrl(),
+      authorization_servers: [`${authBaseUrl()}/api/auth`],
+      scopes_supported: [...MCP_SCOPES, "offline_access"],
+      bearer_methods_supported: ["header"],
+      resource_name: "PeopleHub",
+    },
+    { headers: cors },
+  );
+}
+
+export const OPTIONS = () => new Response(null, { status: 204, headers: cors });

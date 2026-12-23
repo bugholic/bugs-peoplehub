@@ -1,12 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_email_settings";
-// Who Clerk says is making the request.
+// Who is making the request.
 const who = { userId: "user_es_admin", orgId: ORG, orgRole: "org:admin" as string | null };
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ ...who }),
-  currentUser: async () => null,
-  clerkClient: async () => ({}),
+vi.mock("../request-auth", () => ({
+  getRequestIdentity: async () => ({ userId: who.userId, organizationId: who.orgId, orgRole: who.orgRole, user: null }),
 }));
 
 const sendMail = vi.fn<(m: Record<string, unknown>) => Promise<object>>(async () => ({}));
@@ -62,7 +60,7 @@ describe.skipIf(!process.env.DATABASE_URL)("organization email settings (T9, aga
 
   beforeAll(async () => {
     await cleanup();
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "Acme Settings Co", empPrefix: "ASC" } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "Acme Settings Co", empPrefix: "ASC" } });
     await dbUnscoped.employee.create({
       data: { organizationId: ORG, empCode: "ES1", firstName: "Ada", lastName: "Admin", email: "ada@t.test", joinDate: new Date(), clerkUserId: "user_es_admin" },
     });

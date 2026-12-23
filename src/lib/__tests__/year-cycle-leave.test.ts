@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_year_cycle";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { applyLeave, approveLeave, getBalances, listAdjustments, previewLeave, rebalanceForCycleChange } from "../leave";
@@ -39,7 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("year cycle (Organization.yearStartMo
 
   beforeAll(async () => {
     await cleanup();
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "Cycle test", empPrefix: "CY" } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "Cycle test", empPrefix: "CY" } });
     cl = (await db.leaveType.create({ data: { name: "Casual", code: "CL", annualQuota: 12 } })).id;
     const mk = (n: string, joinDate: string) =>
       db.employee.create({ data: { empCode: n, firstName: n, lastName: "T", email: `${n}@cycle.test`, joinDate: parseIsoDate(joinDate) } });

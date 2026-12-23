@@ -5,7 +5,7 @@ import { assignAccessRoleSchema } from "@/lib/validators";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Assign a custom role to an employee, or `null` to fall back to their Clerk org role's defaults. Org admins only. */
+/** Assign a custom role to an employee, or `null` to fall back to their organization role's defaults. Org admins only. */
 export const PUT = route<Ctx>(async (req, { params }) => {
   await requireSession("ADMIN");
   const { id } = await params;

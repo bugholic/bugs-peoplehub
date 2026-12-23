@@ -1,7 +1,7 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { db } from "./db";
 import { ApiError } from "./errors";
+import { getRequestIdentity } from "./request-auth";
 
 /** How long a stored response can be replayed. The mobile outbox gives up long before this. */
 export const IDEMPOTENCY_TTL_DAYS = 7;
@@ -12,7 +12,7 @@ const KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "P2002";
 
 /**
- * Runs a mutating handler at most once per `Idempotency-Key` (per organization + Clerk user).
+ * Runs a mutating handler at most once per `Idempotency-Key` (per organization + user).
  *
  * - First request: claims the key, runs `run()`, stores a 2xx/3xx response for replay.
  * - Retry after success: returns the stored response with `Idempotent-Replayed: true`, nothing runs again.
@@ -27,8 +27,9 @@ export async function idempotent(req: Request, key: string, run: () => Promise<R
   if (!KEY_PATTERN.test(key)) {
     throw new ApiError(400, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key must be 8-128 characters of [A-Za-z0-9._:-]");
   }
-  const { userId, orgId } = await auth();
-  if (!userId || !orgId) return run();
+  const identity = await getRequestIdentity();
+  if (!identity?.organizationId) return run();
+  const { userId } = identity;
 
   const method = req.method.toUpperCase();
   const path = new URL(req.url).pathname;

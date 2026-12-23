@@ -7,7 +7,7 @@ const body = z.object({ enabled: z.boolean() });
 
 /**
  * Records the person's answer to "show my calendar on the home screen?". `enabled: true`
- * only records consent; the client then asks Google for the scope via Clerk when the
+ * only records consent; the client then asks Google for the scope via Better Auth when the
  * returned feed says `needs_permission`. `enabled: false` hides the card and stops all
  * calendar reads (Google access itself can be revoked from the Google account).
  * While the organization has calendar access turned off, nothing is recorded and the feed is `disabled`.

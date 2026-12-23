@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_email";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 const sendMail = vi.fn(async () => ({}));
 const createTransport = vi.fn(() => ({ sendMail }));
@@ -117,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notificationEmails (T9, against the 
 
   beforeAll(async () => {
     await cleanup();
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "Acme Email Co", empPrefix: "AEC" } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "Acme Email Co", empPrefix: "AEC" } });
     const mk = async (code: string, extra: object) =>
       (ids[code] = (await db.employee.create({ data: { empCode: code, firstName: code, lastName: "T", email: `${code.toLowerCase()}@t.test`, joinDate: new Date(), ...extra } })).id);
     await mk("JOINED", { clerkUserId: "user_email_joined" });

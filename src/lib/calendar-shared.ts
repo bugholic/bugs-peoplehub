@@ -45,7 +45,7 @@ export type CalendarFeed = {
   events: CalendarEvent[];
   /** Google account the events come from, when known. */
   accountEmail: string | null;
-  /** The scope the client must request (Clerk `additionalScopes`) when status is `needs_permission`. */
+  /** The scope the client must request (`linkSocial` `scopes`) when status is `needs_permission`. */
   scope: string;
   message?: string;
 };

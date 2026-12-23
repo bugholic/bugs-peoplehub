@@ -1,20 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_leave_combined";
-vi.mock("@clerk/nextjs/server", () => ({
-  auth: async () => ({ orgId: ORG }),
-  clerkClient: async () => ({
-    organizations: {
-      getOrganizationMembershipList: async () => ({
-        data: [
-          { role: "org:manager", publicUserData: { userId: "lc_mgr" } },
-          { role: "org:member", publicUserData: { userId: "lc_emp" } },
-        ],
-      }),
-    },
-  }),
-}));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
+import { deleteUsers, seedMembers } from "./seed-org";
 import { db, dbUnscoped } from "../db";
 import {
   applyCombinedLeave,
@@ -71,7 +60,10 @@ describe("suggestSplit", () => {
   });
 });
 
+const ROLES = { lc_mgr: "manager", lc_emp: "member" };
+
 async function cleanup() {
+  await deleteUsers(Object.keys(ROLES));
   const where = { organizationId: ORG };
   await dbUnscoped.notification.deleteMany({ where });
   await dbUnscoped.leaveRequest.deleteMany({ where });
@@ -99,6 +91,7 @@ describe.skipIf(!process.env.DATABASE_URL)("combined leave (against the DB)", ()
 
   beforeAll(async () => {
     await cleanup();
+    await seedMembers(ORG, ROLES);
     cl = (await db.leaveType.create({ data: { name: "Casual", code: "CL", annualQuota: 3 } })).id;
     el = (await db.leaveType.create({ data: { name: "Earned", code: "EL", annualQuota: 12 } })).id;
     const mk = async (n: string, managerId: string | null) =>

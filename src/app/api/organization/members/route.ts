@@ -1,17 +1,37 @@
 import { NextResponse } from "next/server";
-import { clerkClient } from "@clerk/nextjs/server";
+import { z } from "zod";
 import { dbUnscoped } from "@/lib/db";
 import { verifiedEmailDomains } from "@/lib/domain-join";
-import { requirePermission, route, readJson, badRequest, notFound, conflict, forbidden, isAdmin } from "@/lib/authz";
+import { requirePermission, requireSession, route, readJson, badRequest, notFound, conflict, forbidden, isAdmin } from "@/lib/authz";
+import { addMember, removeMember } from "@/lib/members";
 import { addMemberSchema } from "@/lib/validators";
-import { orgRoleFromRole } from "@/lib/session";
+import { orgRoleFromRole, roleFromOrgRole, type Session } from "@/lib/session";
 import { assertWithinEmployeeLimit } from "@/lib/subscription";
-type ClerkError = { status?: number; errors?: { code?: string; longMessage?: string; message?: string }[] };
+
+/** Members of the active organization. */
+export const GET = route(async () => {
+  const session = await requirePermission("org.members");
+  const members = await dbUnscoped.member.findMany({
+    where: { organizationId: session.organizationId },
+    select: { userId: true, role: true, createdAt: true, user: { select: { name: true, email: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return NextResponse.json({
+    members: members.map((m) => ({
+      userId: m.userId,
+      name: m.user.name,
+      email: m.user.email,
+      role: roleFromOrgRole(m.role),
+      isOwner: m.role === "owner",
+      isSelf: m.userId === session.userId,
+      joinedAt: m.createdAt,
+    })),
+  });
+});
 
 /**
- * Adds an EXISTING Clerk user to the active organization without sending an email
- * (for instances where email invitations aren't available). They must already have signed up.
- * Their Employee record is created/linked on their first visit (see provisionEmployee).
+ * Adds an EXISTING user to the active organization without sending an email. They must already
+ * have signed up. Their Employee record is created/linked on their first visit (see provisionEmployee).
  */
 export const POST = route(async (req) => {
   const session = await requirePermission("org.members");
@@ -25,26 +45,53 @@ export const POST = route(async (req) => {
   const domain = org?.emailDomain;
   if (!domain) throw badRequest("Set the company email domain first. Only people with an address on it can be added.", "DOMAIN_NOT_SET");
 
-  const clerk = await clerkClient();
-  const { data: users } = await clerk.users.getUserList({ emailAddress: [body.email], limit: 1 });
-  const user = users[0];
-  if (!user) throw notFound("A Clerk account with this email (ask them to sign up first)");
+  const user = await dbUnscoped.user.findFirst({ where: { email: { equals: body.email, mode: "insensitive" } } });
+  if (!user) throw notFound("An account with this email (ask them to sign up first)");
   if (!verifiedEmailDomains(user).includes(domain)) {
     throw badRequest(`Only people with a verified @${domain} email address can be added.`, "EMAIL_DOMAIN_MISMATCH");
   }
 
-  try {
-    await clerk.organizations.createOrganizationMembership({
-      organizationId: session.organizationId,
-      userId: user.id,
-      role: orgRoleFromRole(body.role),
-    });
-  } catch (e) {
-    const err = (e as ClerkError).errors?.[0];
-    if (err?.code === "already_a_member_in_organization") throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
-    // e.g. the org:manager custom role hasn't been created in the Clerk Dashboard yet.
-    if (err) throw badRequest(err.longMessage ?? err.message ?? "Clerk rejected the request", "CLERK_ERROR");
-    throw e;
+  if (!(await addMember(session.organizationId, user.id, orgRoleFromRole(body.role)))) {
+    throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
   }
   return NextResponse.json({ ok: true }, { status: 201 });
+});
+
+const memberRoleSchema = z.object({ userId: z.string().min(1), role: z.enum(["ADMIN", "MANAGER", "EMPLOYEE"]) }).strict();
+
+/** The target of a role change or removal, refusing changes that could lock the organization out. */
+async function changeableMember(session: Session, userId: string) {
+  if (userId === session.userId) throw badRequest("You can't change your own membership; ask another admin", "SELF_CHANGE");
+  const members = await dbUnscoped.member.findMany({
+    where: { organizationId: session.organizationId },
+    select: { userId: true, role: true },
+  });
+  const target = members.find((m) => m.userId === userId);
+  if (!target) throw notFound("Member");
+  if (target.role === "owner") throw forbidden("The organization owner can't be changed or removed");
+  const otherAdmins = members.filter((m) => m.userId !== userId && roleFromOrgRole(m.role) === "ADMIN");
+  if (roleFromOrgRole(target.role) === "ADMIN" && !otherAdmins.length) throw conflict("An organization needs at least one admin", "LAST_ADMIN");
+  return target;
+}
+
+/** Changes a member's organization role. Organization admins only. */
+export const PATCH = route(async (req) => {
+  const session = await requireSession("ADMIN");
+  const body = memberRoleSchema.parse(await readJson(req));
+  await changeableMember(session, body.userId);
+  await dbUnscoped.member.updateMany({
+    where: { organizationId: session.organizationId, userId: body.userId },
+    data: { role: orgRoleFromRole(body.role) },
+  });
+  return NextResponse.json({ ok: true });
+});
+
+/** Removes a member from the organization: `?userId=…`. Their employee record is kept. */
+export const DELETE = route(async (req) => {
+  const session = await requireSession("ADMIN");
+  const userId = new URL(req.url).searchParams.get("userId");
+  if (!userId) throw badRequest("Missing user id", "MISSING_ID");
+  await changeableMember(session, userId);
+  await removeMember(session.organizationId, userId);
+  return NextResponse.json({ ok: true });
 });

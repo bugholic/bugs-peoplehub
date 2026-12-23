@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORG = "org_test_timezones";
-vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ orgId: ORG }) }));
+vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
 import { db, dbUnscoped } from "../db";
 import { isValidTimeZone, timeZoneOptions, todayIso, toIsoDate, zonedTimeToUtc, parseIsoDate } from "../dates";
@@ -49,7 +49,7 @@ describe.skipIf(!process.env.DATABASE_URL)("time zones (T15, against the DB)", (
 
   beforeAll(async () => {
     await cleanup();
-    await dbUnscoped.organization.create({ data: { id: ORG, name: "TZ test", empPrefix: "TZ", timeZone: "America/New_York" } });
+    await dbUnscoped.organization.create({ data: { id: ORG, slug: ORG, name: "TZ test", empPrefix: "TZ", timeZone: "America/New_York" } });
     const uk = await db.location.create({ data: { name: "London", timeZone: "Europe/London" } });
     const mk = async (n: string, locationId: string | null) =>
       (await db.employee.create({ data: { empCode: n, firstName: n, lastName: "T", email: `${n}@t.test`, joinDate: parseIsoDate("2025-01-01"), locationId } })).id;
