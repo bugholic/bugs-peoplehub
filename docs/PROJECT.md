@@ -19,14 +19,13 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 | `npm test` | Vitest. DB tests run only when `DATABASE_URL` is set and create throwaway rows: never point it at production |
 | `npm run lint`, `npx tsc --noEmit` | Static checks |
 | `npm run db:seed` | Demo data |
-| `npm run auth:import` | Clerk → Better Auth import, dry run (`-- --apply` writes) |
 | `npm run email:test -- you@example.com` | Check mail settings |
 
 ## Environment variables (names only)
 
 - Database: `DATABASE_URL`, `DIRECT_URL`
 - Auth: `BETTER_AUTH_URL` (public origin), `BETTER_AUTH_SECRET` (falls back to `SESSION_SECRET`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (fall back to `CLIENT_ID`, `CLIENT_SECRET`), `AUTH_ALLOW_NEW_USERS`, `AUTH_ALLOW_ORG_CREATION`, `MCP_RESOURCE_URL`
-- Mobile bridge / import: `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLERK_AUTHORIZED_PARTIES`
+- Mobile bridge: `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLERK_AUTHORIZED_PARTIES`
 - Email: `EMAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `SECRETS_KEY`
 - Jobs and platform: `CRON_SECRET`, `PLATFORM_ADMIN_EMAILS`
 - Storage: `SUPABASE_*`, `STORAGE_REGION`
@@ -34,6 +33,9 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-23: Removed the Clerk import script (`npm run auth:import`); the production import is done.
+- 2026-12-23: Removed outdated Clerk wording from the web code, schema comments, seed messages and docs.
+- 2026-12-23: Platform console can delete an organization (typed-name confirmation) and assign, invite or remove its admins.
 - 2026-12-23: Fixed the production build after the Better Auth merge (`OrgProfileForm` lost its `children` prop).
 - 2026-12-23: Row level security on the Better Auth tables; added the cutover runbook `docs/plans/better-auth-cutover.md`.
 - 2026-12-23: Signed-out pages have a centred panel with animated commuters; the dashboard check-in card shows a desk that fills on check-in.

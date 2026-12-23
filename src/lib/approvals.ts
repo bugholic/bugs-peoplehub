@@ -37,7 +37,7 @@ const candidateSelect = {
 
 /**
  * Can this person decide `module` requests for someone in their reporting line?
- * With no Clerk roles available (API failure), trusts the reporting line rather than
+ * With no organization roles available, trusts the reporting line rather than
  * dumping every request on HR.
  */
 export function canApproveFor(c: Candidate, module: ApprovalModule, roles: ReadonlyMap<string, Role>, defaults: RoleDefaults = {}): boolean {
@@ -49,7 +49,7 @@ export function canApproveFor(c: Candidate, module: ApprovalModule, roles: Reado
 
 type RoleContext = { roles: Map<string, Role>; defaults: RoleDefaults };
 
-/** Memoised Clerk org roles and built-in role defaults for the current organization (one lookup per operation). */
+/** Memoised organization roles and built-in role defaults for the current organization (one lookup per operation). */
 function roleLookup() {
   let ctx: Promise<RoleContext> | null = null;
   return async () =>

@@ -15,7 +15,7 @@ Status legend: ⬜ not started on mobile · 🟨 partly · ✅ done on mobile
 
 | # | Feature | Web task | Mobile screens affected | Mobile |
 |---|---|---|---|---|
-| M0 | Permission-based UI (not Clerk role) | Roles (pre-T1) | everywhere | ⬜ |
+| M0 | Permission-based UI (not organization role) | Roles (pre-T1) | everywhere | ⬜ |
 | M1 | Leave balance fields: unpaid, carry-forward | T1–T4 | `(tabs)/leave.tsx`, `(tabs)/index.tsx` | ⬜ |
 | M2 | Balance adjustments + history | T5 | `employee/[id].tsx` | ⬜ |
 | M3 | Leave type admin: edit, carry-forward cap | T4 | leave admin (new) | ⬜ |
@@ -35,8 +35,8 @@ Status legend: ⬜ not started on mobile · 🟨 partly · ✅ done on mobile
 
 ## M0. Permission-based UI ⬜
 
-**Web state.** Access is decided by a list of permission keys, not by the Clerk role. Org admins
-hold every key; others get a custom access role's keys or their Clerk role's defaults
+**Web state.** Access is decided by a list of permission keys, not by the organization role. Org admins
+hold every key; others get a custom access role's keys or their organization role's defaults
 (`src/lib/permissions.ts`). Every API route checks a key.
 
 **Mobile today.** `hooks/use-me.tsx` derives `isAdmin` / `isManager` from `session.role`, so

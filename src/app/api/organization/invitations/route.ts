@@ -1,16 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requirePermission, route, readJson, badRequest, conflict, forbidden, isAdmin, notFound } from "@/lib/authz";
 import { dbUnscoped } from "@/lib/db";
 import { addMemberSchema } from "@/lib/validators";
 import { orgRoleFromRole } from "@/lib/session";
 import { assertWithinEmployeeLimit } from "@/lib/subscription";
-import { sendOrganizationInvitation } from "@/lib/email/auth";
-import { authBaseUrl } from "@/lib/mcp/config";
-
-const INVITATION_DAYS = 30;
-
-const inviteUrl = (id: string) => `${authBaseUrl()}/accept-invitation/${encodeURIComponent(id)}`;
+import { inviteUrl, issueInvitation } from "@/lib/invitations";
 
 /** Pending invitations of the active organization. */
 export const GET = route(async () => {
@@ -38,41 +32,22 @@ export const POST = route(async (req) => {
 
   const organizationId = session.organizationId;
   const email = body.email.trim().toLowerCase();
-  const [member, pending, inviter, organization] = await Promise.all([
+  const [member, pending, organization] = await Promise.all([
     dbUnscoped.member.findFirst({ where: { organizationId, user: { email: { equals: email, mode: "insensitive" } } } }),
     dbUnscoped.invitation.findFirst({ where: { organizationId, email, status: "pending", expiresAt: { gt: new Date() } } }),
-    dbUnscoped.user.findUnique({ where: { id: session.userId }, select: { name: true, email: true } }),
     dbUnscoped.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } }),
   ]);
   if (member) throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
   if (pending) throw conflict("An invitation is already pending for this email", "ALREADY_INVITED");
-  if (!inviter) throw badRequest("Sign in on the web to invite people", "WEB_SIGN_IN_REQUIRED");
 
-  const invitation = await dbUnscoped.invitation.create({
-    data: {
-      id: randomUUID(),
-      organizationId,
-      email,
-      role: orgRoleFromRole(body.role),
-      inviterId: session.userId,
-      expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
-    },
+  const invitation = await issueInvitation({
+    organizationId,
+    organizationName: organization.name,
+    email,
+    role: orgRoleFromRole(body.role),
+    inviterId: session.userId,
   });
-  let emailSent = true;
-  try {
-    await sendOrganizationInvitation({
-      to: email,
-      inviterName: inviter.name || inviter.email,
-      organizationId,
-      organizationName: organization.name,
-      invitationId: invitation.id,
-    });
-  } catch (e) {
-    // The invitation stands: the admin can copy its link from the pending list.
-    console.error("invitation email failed", e);
-    emailSent = false;
-  }
-  return NextResponse.json({ id: invitation.id, email, role: invitation.role, url: inviteUrl(invitation.id), emailSent }, { status: 201 });
+  return NextResponse.json(invitation, { status: 201 });
 });
 
 /** Revokes a pending invitation: `?id=…`. */

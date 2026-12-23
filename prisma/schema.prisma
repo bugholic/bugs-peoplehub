@@ -49,7 +49,7 @@ enum AttendanceStatus {
 
 model Department {
   id             String     @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String     @default("")
   name           String
   employees      Employee[]
@@ -60,7 +60,7 @@ model Department {
 
 model Designation {
   id             String     @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String     @default("")
   name           String
   employees      Employee[]
@@ -71,7 +71,7 @@ model Designation {
 
 model Location {
   id             String              @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String              @default("")
   name           String
   // Office geofence: a check-in within radiusMeters of this point counts as office.
@@ -93,7 +93,7 @@ model Location {
 
 model Employee {
   id                 String         @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId     String         @default("")
   empCode            String
   firstName          String
@@ -103,7 +103,7 @@ model Employee {
   photoUrl           String?
   joinDate           DateTime       @db.Date
   status             EmployeeStatus @default(ACTIVE)
-  // Clerk user id once this person has joined the org; null for directory-only records.
+  // Auth user id (User.id) once this person has joined the org; null for directory-only records. Named before Better Auth.
   clerkUserId        String?
   departmentId       String?
   department         Department?    @relation(fields: [departmentId], references: [id])
@@ -114,7 +114,7 @@ model Employee {
   reportingManagerId String?
   reportingManager   Employee?      @relation("Reporting", fields: [reportingManagerId], references: [id], onDelete: SetNull)
   reportees          Employee[]     @relation("Reporting")
-  // Custom access role; null = permissions follow the Clerk org role (see src/lib/permissions.ts#defaultPermissions).
+  // Custom access role; null = permissions follow the organization role (Member.role) (see src/lib/permissions.ts#defaultPermissions).
   accessRoleId       String?
   accessRole         AccessRole?    @relation(fields: [accessRoleId], references: [id], onDelete: SetNull)
   // Work shift; null = the organization default shift (Shift.isDefault), if any.
@@ -149,7 +149,7 @@ model Employee {
 
 model LeaveType {
   id              String                   @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId  String                   @default("")
   name            String
   code            String
@@ -171,7 +171,7 @@ model LeaveType {
 
 model LeaveBalance {
   id             String    @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String    @default("")
   employeeId     String
   employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -187,7 +187,7 @@ model LeaveBalance {
 
 model LeaveRequest {
   id                 String        @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId     String        @default("")
   employeeId         String
   employee           Employee      @relation("Applicant", fields: [employeeId], references: [id], onDelete: Cascade)
@@ -231,7 +231,7 @@ enum AdjustmentKind {
  */
 model LeaveBalanceAdjustment {
   id             String         @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String         @default("")
   employeeId     String
   employee       Employee       @relation("AdjustedEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
@@ -253,7 +253,7 @@ model LeaveBalanceAdjustment {
 
 model Holiday {
   id             String    @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String    @default("")
   date           DateTime  @db.Date
   name           String
@@ -272,7 +272,7 @@ model Holiday {
  */
 model Policy {
   id             String   @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String   @default("")
   title          String
   // Original file name and size, shown in the list next to the PDF link.
@@ -286,7 +286,7 @@ model Policy {
 
 model AttendanceLog {
   id               String              @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId   String              @default("")
   employeeId       String
   employee         Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -325,7 +325,7 @@ model AttendanceLog {
  */
 model AttendanceSession {
   id                String        @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId    String        @default("")
   attendanceLogId   String
   attendanceLog     AttendanceLog @relation(fields: [attendanceLogId], references: [id], onDelete: Cascade)
@@ -355,7 +355,7 @@ model AttendanceSession {
 
 model RegularizationRequest {
   id                 String        @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId     String        @default("")
   employeeId         String
   employee           Employee      @relation("RegApplicant", fields: [employeeId], references: [id], onDelete: Cascade)
@@ -381,7 +381,7 @@ model RegularizationRequest {
  */
 model RemoteWorkRequest {
   id              String        @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId  String        @default("")
   employeeId      String
   employee        Employee      @relation("RemoteApplicant", fields: [employeeId], references: [id], onDelete: Cascade)
@@ -406,11 +406,11 @@ model RemoteWorkRequest {
 
 /**
  * Admin-defined role: a named set of permission keys from src/lib/permissions.ts,
- * assigned to employees via Employee.accessRoleId. Clerk org admins always have every permission.
+ * assigned to employees via Employee.accessRoleId. Organization admins always have every permission.
  */
 model AccessRole {
   id             String     @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String     @default("")
   name           String
   description    String?
@@ -573,7 +573,7 @@ model Invitation {
  */
 model EmailSettings {
   id             String    @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String    @unique @default("")
   // "gmail" | "smtp" | "resend"
   provider       String
@@ -598,7 +598,7 @@ model EmailSettings {
  */
 model Notification {
   id             String    @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String    @default("")
   recipientId    String
   recipient      Employee  @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
@@ -623,7 +623,7 @@ model Notification {
  */
 model Shift {
   id             String     @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String     @default("")
   name           String
   // "HH:mm"
@@ -653,7 +653,7 @@ enum AttendanceEditSource {
  */
 model AttendanceEdit {
   id             String               @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String               @default("")
   employeeId     String
   employee       Employee             @relation("AttendanceEdited", fields: [employeeId], references: [id], onDelete: Cascade)
@@ -768,7 +768,7 @@ model SubscriptionEvent {
  */
 model EmployeeProfile {
   id             String   @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String   @default("")
   employeeId     String   @unique
   employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -817,9 +817,9 @@ model EmployeeProfile {
  */
 model IdempotentRequest {
   id             String    @id @default(cuid())
-  // Tenant key = Clerk organization id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
   organizationId String    @default("")
-  // Clerk user id: a key is only ever replayed to the user who sent it.
+  // Auth user id: a key is only ever replayed to the user who sent it.
   userId         String
   key            String
   method         String

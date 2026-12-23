@@ -27,3 +27,10 @@
 - **Task:** Secure them before any production run without rewriting migrations already applied locally.
 - **Action:** Added `20261226020000_auth_rls`, enabling RLS with no policies on every public table that lacked it, and applied it to the local database.
 - **Result:** 0 public tables without RLS locally; the app, which connects as the table owner, still serves the sign-in page.
+
+## 2026-12-23: Organization deletion and admin assignment in the platform console
+
+- **Situation:** The platform console only managed subscriptions and plans. Operators could not delete an organization, or give one a new admin.
+- **Task:** Add both without leaving orphaned tenant data, touching other organizations, or letting an organization lose its last admin.
+- **Action:** Tenant tables have no foreign key to `Organization`, so deletion removes each table explicitly in one transaction, with a test that compares the list to `schema.prisma`; the operator must retype the name, checked on the server. Admin assignment promotes, adds or invites depending on the account. Extracted the shared invitation code. Tested against a local Postgres with storage and mail mocked.
+- **Result:** After a delete, all tables with `organizationId` hold 0 rows for it and the other organization's rows remain. The new tests pass; the full suite has only the 2 failures that existed before.

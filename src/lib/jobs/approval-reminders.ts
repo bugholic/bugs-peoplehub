@@ -60,7 +60,7 @@ export async function remindPendingApprovals(organizationId: string, now = new D
       }),
     ]);
 
-    // Org-wide approver lists are only fetched (one Clerk call each) when some request needs them.
+    // Org-wide approver lists are only fetched (a few queries each) when some request needs them.
     const holders = new Map<Permission, Promise<string[]>>();
     const holdersOf = (p: Permission) => {
       if (!holders.has(p)) holders.set(p, employeesWithPermission(organizationId, p));

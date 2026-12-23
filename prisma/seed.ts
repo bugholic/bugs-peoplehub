@@ -11,12 +11,12 @@ const db = new PrismaClient({ adapter });
  * Demo data for ONE organization. Usage:
  *   SEED_ORG_ID=org_xxx [SEED_ADMIN_EMAIL=you@company.com] npm run db:seed
  * Employee codes use the first two letters of SEED_ORG_NAME (default "PeopleHub" -> PE001...).
- * (org id is shown in the Clerk Dashboard -> Organizations). Only that org's rows are replaced.
+ * (org id is shown under each organization's name on /platform). Only that org's rows are replaced.
  * Employees have no login; each person is linked automatically when they join the org
  * with a matching verified email, so set SEED_ADMIN_EMAIL to your own address.
  */
 const SEED_ORG_ID = process.env.SEED_ORG_ID;
-if (!SEED_ORG_ID) throw new Error("Set SEED_ORG_ID to the Clerk organization id to seed");
+if (!SEED_ORG_ID) throw new Error("Set SEED_ORG_ID to the id of the organization to seed (shown on /platform)");
 const ORG: string = SEED_ORG_ID;
 const ORG_NAME = process.env.SEED_ORG_NAME ?? "PeopleHub";
 const PREFIX = orgPrefix(ORG_NAME);
@@ -250,7 +250,7 @@ async function main() {
     }
   }
 
-  console.log(`Done. Sign in to this org with ${ADMIN_EMAIL} to be linked to the admin record (assign the Admin role in Clerk).`);
+  console.log(`Done. Sign in to this org with ${ADMIN_EMAIL} to be linked to the admin record (assign them as an admin on /platform).`);
 }
 
 main()

@@ -8,7 +8,7 @@ import type { Role } from "@/lib/session";
 /**
  * Custom roles, the built-in roles (Org admin, Manager, Member) with this organization's
  * permissions for them, plus the active members they can be assigned to. Role management is limited
- * to Clerk org admins: it isn't a grantable permission, so nobody can escalate themselves.
+ * to organization admins: it isn't a grantable permission, so nobody can escalate themselves.
  */
 export const GET = route(async () => {
   const session = await requireSession("ADMIN");
@@ -51,7 +51,7 @@ export const GET = route(async () => {
       designation: e.designation?.name ?? null,
       accessRoleId: e.accessRoleId,
       hasLogin: e.clerkUserId !== null,
-      // Clerk org role; ADMIN always has full access whatever role is assigned.
+      // Organization role; ADMIN always has full access whatever role is assigned.
       orgRole: orgRoleOf(e),
     })),
   });

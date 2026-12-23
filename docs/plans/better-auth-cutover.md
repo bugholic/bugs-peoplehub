@@ -1,5 +1,7 @@
 # Cutover runbook: Clerk → Better Auth
 
+> **Import done (2026-12-23).** Kept as a record. `npm run auth:import` has since been removed; the script is in git at commit `a79c23e`.
+
 ## What carries over
 
 - **Unchanged:** every user and organization ID, so employees, attendance, leave, roles and policies are untouched.

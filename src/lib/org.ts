@@ -2,7 +2,7 @@ import { dbUnscoped } from "./db";
 import { formatEmpCode } from "./emp-code";
 import { ApiError } from "./errors";
 
-/** The organization is created by the Better Auth organization hook (or the import script). */
+/** The organization is created by the Better Auth organization hook. */
 export async function ensureOrganization(organizationId: string) {
   const existing = await dbUnscoped.organization.findUnique({ where: { id: organizationId } });
   if (!existing) throw new ApiError(404, "ORGANIZATION_NOT_FOUND", "Organization not found");

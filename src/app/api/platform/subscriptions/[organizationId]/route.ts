@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
 import { dbUnscoped } from "@/lib/db";
-import { route, readJson, notFound } from "@/lib/authz";
+import { route, readJson } from "@/lib/authz";
 import { requirePlatformAdminApi } from "@/lib/platform-auth";
+import { requireOrganization } from "@/lib/platform-organizations";
 import { subscriptionActionSchema } from "@/lib/validators";
 import { applySubscriptionAction, getSubscriptionFor, serializeSubscription } from "@/lib/subscription";
 
 type Ctx = { params: Promise<{ organizationId: string }> };
-
-async function requireOrganization(organizationId: string) {
-  const org = await dbUnscoped.organization.findUnique({ where: { id: organizationId }, select: { id: true, name: true } });
-  if (!org) throw notFound("Organization");
-  return org;
-}
 
 export const GET = route<Ctx>(async (_req, ctx) => {
   await requirePlatformAdminApi();

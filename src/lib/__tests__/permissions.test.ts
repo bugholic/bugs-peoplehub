@@ -14,7 +14,7 @@ describe("permission catalog", () => {
     expect(sanitizePermissions(["org.structure", "payroll.run", "org.structure"])).toEqual(["org.structure"]);
   });
 
-  it("defaults mirror the pre-roles Clerk behaviour", () => {
+  it("defaults mirror the behaviour before custom roles", () => {
     expect(defaultPermissions("ADMIN")).toEqual(ALL_PERMISSIONS);
     expect(defaultPermissions("MANAGER")).toEqual(["leave.approve_team", "attendance.approve_team", "attendance.report_team"]);
     expect(defaultPermissions("EMPLOYEE")).toEqual([]);

@@ -7,7 +7,7 @@ import { cycleLabel } from "./year-cycle";
 
 /**
  * Domain events -> notifications. Each is called by a route after its write commits,
- * and is best effort: any failure (lookup, Clerk, insert) is logged and swallowed so a
+ * and is best effort: any failure (lookup, insert) is logged and swallowed so a
  * notification problem never fails or rolls back the request itself.
  *
  * Requests with no named approver go to everyone holding the org-wide permission
