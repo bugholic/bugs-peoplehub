@@ -34,6 +34,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-23: Fixed the production build after the Better Auth merge (`OrgProfileForm` lost its `children` prop).
 - 2026-12-23: Row level security on the Better Auth tables; added the cutover runbook `docs/plans/better-auth-cutover.md`.
 - 2026-12-23: Signed-out pages have a centred panel with animated commuters; the dashboard check-in card shows a desk that fills on check-in.
 - 2026-12-23: On desktop the check-in desk sits between the clock and the timer ring.

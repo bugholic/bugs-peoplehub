@@ -111,6 +111,7 @@ Journal entry template:
 | D-44 | 2026-12-23 | `jwt({ disableSettingJwtHeader: true })`: sessions never sign a JWT; only OAuth tokens do. | Otherwise every `getSession()` reads and decrypts the signing key, and a changed secret breaks every page. | `src/lib/auth.ts` |
 
 | D-45 | 2026-12-23 | `Organization.slug` has a database default (`gen_random_uuid()::text`). | The release running during a migration doesn't send `slug`; without a default its organization inserts fail until the new release is deployed. | `prisma/schema.prisma`, `prisma/migrations/20261226000000_better_auth` |
+| D-46 | 2026-12-22 | Replace the mixed `/settings` ("Structure & branding") and `/organization-management` admin pages with two focused pages: `/configure-peopleshub` ("Configure PeoplesHub") for app-level settings (Google Calendar, email notifications, email events, AI assistant/MCP) and `/organization-management` ("Organization management") for organization settings (org details, banner, time zone, weekly off, year cycle, departments, designations). Both are gated by plan module `settings`; `/organization-management` needs `org.structure` (HR keeps access) and shows the admin-only org profile form only to ADMIN. `/settings` redirects to `/configure-peopleshub`. | The two pages overlapped and mixed organization settings with PeopleHub app configuration; the plan module and `org.structure` labels still said "Structure & branding". | `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `next.config.ts` |
 
 ---
 
@@ -134,6 +135,8 @@ Journal entry template:
 
 - **RLS on auth tables:** the two Better Auth migrations created their tables without row level security, against D-26 → new migration `20261226020000_auth_rls` (applied locally; every public table now has RLS). Cutover runbook in `docs/plans/better-auth-cutover.md`.
 
+- **Vercel build after merging PR #2:** the conflict resolution kept `{children}` in the `OrgProfileForm` body but dropped it from the signature (TS2304, TS2322) → `children?: ReactNode` prop restored in `org-profile-form.tsx`. The same resolution had dropped the settings-split journal entry and its decision here; both are restored, the decision renumbered D-40 → D-46 because D-40 was taken by Better Auth.
+
 **Decisions:** D-40 to D-45 (new), D-26 applied
 
 **Key files:** `src/lib/{auth,auth-client,auth-db,request-auth,members,clerk-import}.ts`, `src/app/api/organization/*`, `src/app/api/mcp/route.ts`, `prisma/migrations/2026122601*`, `scripts/import-clerk.ts`, `openapi/peoplehub.yaml`
@@ -143,6 +146,23 @@ Journal entry template:
 **Verified:** `tsc`, `eslint` (0 errors), `next build`, all migrations from scratch on a throwaway local Postgres, `vitest` 321 passed / 2 failed / 6 skipped (the 2 failures, in `attendance-jobs` and `email-settings`, also fail on the previous commit), a scripted live run of 41 checks (sign-up gate, verification, organization, invitations, roles, password reset, MCP OAuth) and 7 UI flows in headless Chrome. Not tested: Google sign-in and Calendar consent (needs real OAuth), the import against Clerk, a real MCP client, the mobile app.
 
 **Follow-ups (cutover):** set `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET`; add `<url>/api/auth/callback/google` to the Google OAuth client; configure `EMAIL_PROVIDER` (verification and reset mail need it); back up, `prisma migrate deploy`, `npm run auth:import` then `-- --apply`, deploy, send new links to pending invitees. Not built: organization logo upload and "leave organization" (both came with Clerk's screens).
+
+### 2026-12-22: Split settings into Configure PeoplesHub and Organization management
+
+**Changed**
+- **Removed "Structure & branding" and the mixed Organization management page (user request, main branch only):** deleted `src/app/(app)/settings/page.tsx` and moved its cards into two pages. New `/configure-peopleshub` ("Configure PeoplesHub") holds app-level settings: Google Calendar (`calendar-setting.tsx`), Email notifications (`email-setting.tsx`), Email events (`email-events-setting.tsx`) and AI assistant/MCP (`ai-assistant.tsx`). `/organization-management` ("Organization management") now holds the organization-related settings: `OrgProfileForm` (admin only), `BannerUpload`, `TimeZoneSetting`, `WeekOffSetting`, `YearCycleSetting`, and Departments/Designations `NameList`. Both pages are under the `settings` plan module; `/organization-management` now requires `org.structure` so HR keeps access (previously ADMIN-only) while the org profile form still renders only for ADMIN. Sidebar labels/icons and `LINK_MODULE` updated; `plans.ts` module label is "Configure PeoplesHub"; `org.structure` permission label is "Manage organization settings". A `next.config.ts` redirect sends `/settings` to `/configure-peopleshub`; the test-email link and `docs/MCP.md` point to the new page. (D-46)
+
+**Decisions:** D-46 (new)
+
+**Key files:** `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `src/lib/email/settings.ts`, `next.config.ts`, `docs/MCP.md`
+
+**Commits:** none yet
+
+**Verified:** `next typegen`, `tsc --noEmit`, `eslint src` (0 errors; pre-existing unused-disable warning in `attendance/page.tsx`), `npm test` (192 passed, 130 DB tests skipped).
+
+**Follow-ups:** none.
+
+**Update:** Moved the read-only **About** card to the bottom of `/organization-management` (after the banner, time-zone, week-off, year-cycle, departments and designations cards) by rendering the settings cards as `children` of `OrgProfileForm` before the About card; non-admins still see just the settings cards.
 
 ### 2026-12-22: 6-hour auto-logout after shift end
 
@@ -336,9 +356,25 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_52 commits, last `a79c23e` on 2026-12-23._
+_57 commits, last `87d8d44` on 2026-12-23._
 
 ### 2026-12-23
+
+- **`87d8d44`** Merge pull request #2 from bugholic/migrate-login _(Aayush Vishwakarma, 22:29, merge)_
+  > Migrate login
+
+- **`333fc50`** Merge branch 'main' into migrate-login _(Aayush Vishwakarma, 22:28, merge)_
+
+- **`869c6b6`** migratioon and docs _(bugholic, 22:27)_
+  <details><summary>5 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/STAR.md`
+  - added: `docs/plans/better-auth-cutover.md`
+  - added: `prisma/migrations/20261226020000_auth_rls/migration.sql`
+
+  </details>
 
 - **`a79c23e`** migrated from clerk to betterauth _(bugholic, 19:03)_
   <details><summary>116 files</summary>
@@ -358,6 +394,47 @@ _52 commits, last `a79c23e` on 2026-12-23._
   </details>
 
 ### 2026-12-22
+
+- **`3355514`** Move About card to bottom of Organization management _(bugholic, 20:09)_
+  > Why: The About section should appear after all organization settings.
+  >
+  > How: Passed the settings cards as children of OrgProfileForm and rendered them before the About card.
+  <details><summary>3 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `src/app/(app)/organization-management/org-profile-form.tsx`
+  - modified: `src/app/(app)/organization-management/page.tsx`
+
+  </details>
+
+- **`edf1c4f`** Split settings into Configure PeoplesHub and Organization management _(bugholic, 20:05)_
+  > Why: The Structure & branding settings page and Organization management page overlapped and mixed app configuration with organization settings.
+  >
+  > How: Moved app-level cards (Google Calendar, email notifications, email events, AI assistant) to /configure-peopleshub; moved organization cards (banner, time zone, weekly off, year cycle, departments, designations) into /organization-management; updated nav, plan module, permission labels, and added a /settings redirect.
+  <details><summary>20 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/MCP.md`
+  - modified: `next.config.ts`
+  - renamed: `src/app/(app)/settings/ai-assistant.tsx` → `src/app/(app)/configure-peopleshub/ai-assistant.tsx`
+  - renamed: `src/app/(app)/settings/calendar-setting.tsx` → `src/app/(app)/configure-peopleshub/calendar-setting.tsx`
+  - renamed: `src/app/(app)/settings/email-events-setting.tsx` → `src/app/(app)/configure-peopleshub/email-events-setting.tsx`
+  - renamed: `src/app/(app)/settings/email-setting.tsx` → `src/app/(app)/configure-peopleshub/email-setting.tsx`
+  - renamed: `src/app/(app)/settings/layout.tsx` → `src/app/(app)/configure-peopleshub/layout.tsx`
+  - added: `src/app/(app)/configure-peopleshub/page.tsx`
+  - renamed: `src/app/(app)/settings/banner-upload.tsx` → `src/app/(app)/organization-management/banner-upload.tsx`
+  - renamed: `src/app/(app)/settings/name-list.tsx` → `src/app/(app)/organization-management/name-list.tsx`
+  - modified: `src/app/(app)/organization-management/page.tsx`
+  - renamed: `src/app/(app)/settings/time-zone-setting.tsx` → `src/app/(app)/organization-management/time-zone-setting.tsx`
+  - renamed: `src/app/(app)/settings/week-off-setting.tsx` → `src/app/(app)/organization-management/week-off-setting.tsx`
+  - renamed: `src/app/(app)/settings/year-cycle-setting.tsx` → `src/app/(app)/organization-management/year-cycle-setting.tsx`
+  - deleted: `src/app/(app)/settings/page.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/email/settings.ts`
+  - modified: `src/lib/permissions.ts`
+  - modified: `src/lib/plans.ts`
+
+  </details>
 
 - **`d5ba5a0`** Let org admins choose which actions send email _(bugholic, 19:39)_
   <details><summary>13 files</summary>
