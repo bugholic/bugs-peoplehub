@@ -155,6 +155,8 @@ describe.skipIf(!process.env.DATABASE_URL)("platform organization routes", () =>
 
     expect(await code(await DELETE_ORG(req("DELETE", { confirmName: "plat" }), ctx(A)))).toBe("NAME_MISMATCH");
     expect(deletedPrefixes).toEqual([]);
+    expect(await code(await DELETE_ORG(req("DELETE", { confirmName: "Plat A" }), ctx(A)))).toBe("ORG_ACTIVE");
+    await dbUnscoped.subscription.update({ where: { organizationId: A }, data: { status: "DEACTIVATED" } });
 
     const res = await DELETE_ORG(req("DELETE", { confirmName: "Plat A" }), ctx(A));
     expect(await res.json()).toEqual({ ok: true, filesDeleted: true });

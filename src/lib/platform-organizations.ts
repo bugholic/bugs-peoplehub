@@ -22,6 +22,13 @@ export async function requireOrganization(organizationId: string) {
  * User accounts are kept: people can belong to other organizations.
  */
 export async function deleteOrganization(organizationId: string): Promise<{ filesDeleted: boolean }> {
+  const subscription = await dbUnscoped.subscription.findUnique({
+    where: { organizationId },
+    select: { status: true, expiresAt: true },
+  });
+  if (subscription?.status === "ACTIVE" && (!subscription.expiresAt || subscription.expiresAt.getTime() > Date.now())) {
+    throw conflict("Deactivate the organization's membership before deleting it", "ORG_ACTIVE");
+  }
   const where = { organizationId };
   await dbUnscoped.$transaction([
     // First: locks the row nextEmpCode() increments, so no employee can be added meanwhile.

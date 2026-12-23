@@ -46,6 +46,7 @@ export const DELETE = route<Ctx>(async (_req, ctx) => {
   const plan = await dbUnscoped.plan.findUnique({ where: { id }, include: { _count: { select: { subscriptions: true } } } });
   if (!plan) throw notFound("Plan");
   if (plan.slug === "trial") throw conflict("The trial plan can't be deleted", "TRIAL_PLAN");
+  if (plan.active) throw conflict("Deactivate this plan before deleting it", "PLAN_ACTIVE");
   if (plan._count.subscriptions > 0) {
     throw conflict("This plan is in use. Deactivate it instead of deleting.", "PLAN_IN_USE");
   }

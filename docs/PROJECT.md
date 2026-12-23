@@ -33,6 +33,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-23: Platform console refuses to delete active plans and organizations with an active subscription; deactivate first.
 - 2026-12-23: Removed the Clerk import script (`npm run auth:import`); the production import is done.
 - 2026-12-23: Removed outdated Clerk wording from the web code, schema comments, seed messages and docs.
 - 2026-12-23: Platform console can delete an organization (typed-name confirmation) and assign, invite or remove its admins.
