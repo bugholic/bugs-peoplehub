@@ -20,3 +20,10 @@
 - **Task:** Centre the sign-in panel, show people walking to work, and show a desk that is empty until check-in, without a new dependency and respecting reduced motion.
 - **Action:** Built one SVG walking figure reused by both scenes, animated with CSS keyframes; drove the desk from `today.openSince` in `TodayCard` and `PunchCard`. When the walkers did not move on the running dev server, compared the served stylesheet with a production build.
 - **Result:** The build contains all 9 keyframes and the walkers move on a fresh server; the dev server was holding a stale stylesheet. Type check passes. The signed-in dashboard was not visually checked.
+
+## 2026-12-23: Closed an exposure in the auth migrations before production
+
+- **Situation:** While planning the cutover, the new Better Auth and OAuth tables turned out to have no row level security, so Supabase's public API would have exposed them. Not yet applied to production.
+- **Task:** Secure them before any production run without rewriting migrations already applied locally.
+- **Action:** Added `20261226020000_auth_rls`, enabling RLS with no policies on every public table that lacked it, and applied it to the local database.
+- **Result:** 0 public tables without RLS locally; the app, which connects as the table owner, still serves the sign-in page.
