@@ -118,10 +118,45 @@ Journal entry template:
 | D-50 | 2026-12-23 | App shell gets a frosted-glass blue backdrop: fixed sky-blue gradient in light theme and royal-blue gradient in dark theme, drawn on `body`; `--background`, `--card`, `--sidebar`, `--popover` (and secondary/muted/accent) become translucent tints and shell/card/overlay surfaces get `backdrop-filter: blur(22px)`. | Requested frosted-glass blue background for both themes while keeping the existing token-driven components; blur is applied centrally via `data-slot` selectors so shadcn primitives need no per-component edits. | `src/app/globals.css` (`:root`, `.dark`, `body`, `.dark body`, `data-slot` blur rule) |
 | D-51 | 2026-12-23 | Dark theme backdrop changed from royal blue to **navy blue** with a denser white frost (a white-alpha linear-gradient layer over the navy gradients, and lighter/whiter translucent dark tokens). Supersedes the dark half of D-50. | User asked for navy blue with higher white frosted-glass density in the dark UI. | `src/app/globals.css` (`.dark`, `.dark body`) |
 | D-52 | 2026-12-23 | Primary button/accent colour moved from indigo (hue 277) to the backdrop's blue: `--primary` and `--sidebar-primary` sky-blue in light (`oklch(0.56 0.17 235)`), brighter blue in dark (`oklch(0.62 0.16 245)`); `--ring`, `--sidebar-ring`, `--chart-1` aligned to the same hue. | User asked for the primary button colour to match the background. | `src/app/globals.css` (`:root`, `.dark`) |
+| D-53 | 2026-12-23 | Post-login loading shows a full-screen `DeskSetupScreen` (person walks in, monitor/keyboard/plant appear, screen lights up) instead of the app structure/spinner: root `loading.tsx` is the Suspense fallback for server loads and returns `null` on auth routes; the dashboard's client data-load returns the overlay variant, which covers the already-mounted shell. | User asked not to show structure while login data loads and not to show the loader on the login screen; the root fallback keeps the shell unrendered during server wait, the dashboard overlay covers it during client fetch. | `src/components/office-scene.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css` |
+| D-54 | 2026-12-23 | **No skeleton placeholders**: `Spinner` (in `src/components/ui.tsx`) is now an animated loader — dual counter-spinning rings, pulsing centre dot and three bouncing dots — still exported under the same name for every existing call site. Leave balance skeleton tiles in `(app)/leave/page.tsx` → `<Spinner />`; removed the last `Skeleton` import from `ui.tsx`. | User asked to replace all skeleton loading with animated loaders; keeping the `Spinner` export avoids touching ~26 call sites. | `src/components/ui.tsx`, `src/app/(app)/leave/page.tsx` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-23: Animated loaders replace skeleton placeholders
+
+**Changed**
+- **`Spinner` (`src/components/ui.tsx`):** previously rendered three `Skeleton` bars (`animate-pulse` placeholders); now renders an animated loader (two counter-spinning rings, pulsing centre dot, three bouncing dots, "Loading…" text, `role="status"`), so every existing `<Spinner />` loading state across pages shows the animation. Removed the `Skeleton` import from `ui.tsx` (shadcn's `SidebarMenuSkeleton` in `ui/sidebar.tsx` remains, unused by app code).
+- **Leave balances loading (`src/app/(app)/leave/page.tsx`):** four pulsing skeleton tiles → `<Spinner />`. (D-54)
+
+**Decisions:** D-54 (new)
+
+**Key files:** `src/components/ui.tsx`, `src/app/(app)/leave/page.tsx`
+
+**Commits:** none yet
+
+**Verified:** `eslint` on both files (0 errors); visuals not checked in browser.
+
+**Follow-ups:** check the spinner spacing inside cards and tables in the browser.
+
+### 2026-12-23: Desk-setup loader replaces app structure during login load
+
+**Changed**
+- **Loading scene (user request):** dashboard client fetch showed the app shell (sidebar/header) with a `<Spinner />`; server navigation showed the shell as soon as `(app)/layout` resolved. Added `DeskSetupScreen` to `office-scene.tsx`: SVG of a person walking in while monitor, keyboard and plant pop onto the desk and the screen lights up (CSS keyframes `.setup-*` in `globals.css`).
+- **Root `src/app/loading.tsx`:** root Suspense fallback renders `DeskSetupScreen` full-screen so the structure isn't shown while `(app)/layout` waits on session/timezone; returns `null` on `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/accept-invitation`, `/select-org`, `/consent`, `/no-access`, `/membership-inactive` so the login screen is unchanged.
+- **Dashboard:** `if (loading) return <DeskSetupScreen overlay />;` (replaced `<Spinner />`); overlay is `fixed inset-0 z-50` with frosted background, hiding the mounted shell until data resolves. (D-53)
+
+**Decisions:** D-53 (new)
+
+**Key files:** `src/components/office-scene.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css`
+
+**Commits:** none yet
+
+**Verified:** `eslint` on changed TS/TSX files (0 errors); animation not visually checked in browser.
+
+**Follow-ups:** review animation in browser in both themes and on mobile widths.
 
 ### 2026-12-23: Frosted-glass sky-blue / royal-blue app background
 
@@ -390,9 +425,17 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_60 commits, last `537be81` on 2026-12-23._
+_61 commits, last `996360e` on 2026-12-23._
 
 ### 2026-12-23
+
+- **`996360e`** fixed design _(bugholic, 23:37)_
+  <details><summary>2 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `src/app/globals.css`
+
+  </details>
 
 - **`537be81`** fixed platform delete restrictions _(bugholic, 23:27)_
   <details><summary>7 files</summary>
