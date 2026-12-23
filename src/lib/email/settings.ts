@@ -143,7 +143,7 @@ export async function sendTestEmail(employeeId: string) {
       to: me.email,
       title: "Test email from PeopleHub",
       body: `Notification emails for your organization will look like this. Sent with ${PROVIDER_NAMES[sender.config.provider]} from ${sender.config.from}.`,
-      link: "/settings",
+      link: "/configure-peopleshub",
       organizationName: org?.name,
       origin: appOrigin(),
     }),

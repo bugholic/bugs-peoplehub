@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { apiFetch, errorMessage } from "@/lib/api-client";
 import { Alert, Button, Card, CardTitle, Field, Input } from "@/components/ui";
 
@@ -55,6 +55,8 @@ export function OrgProfileForm({ plan }: { plan: string }) {
         {error && <div className="mt-4"><Alert>{error}</Alert></div>}
         {message && <div className="mt-4"><Alert kind="success">{message}</Alert></div>}
       </Card>
+
+      {children}
 
       {org && (
         <Card className="max-w-3xl">
