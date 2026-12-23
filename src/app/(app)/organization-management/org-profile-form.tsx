@@ -6,8 +6,8 @@ import { Alert, Button, Card, CardTitle, Field, Input } from "@/components/ui";
 
 type Org = { name: string; empPrefix: string; createdAt: string };
 
-/** Organization name (editable, shown in the organization switcher) plus read-only identity facts. */
-export function OrgProfileForm({ plan }: { plan: string }) {
+/** Organization name (editable, shown in the organization switcher) plus read-only identity facts rendered below `children`. */
+export function OrgProfileForm({ plan, children }: { plan: string; children?: ReactNode }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
