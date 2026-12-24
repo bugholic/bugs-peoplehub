@@ -200,6 +200,12 @@ async function spoofFlags(employeeId: string, location: PunchLocation | null, no
  * Starts a work session. Allowed again after checking out, so a day can have several sessions.
  * Inside an office geofence the session is OFFICE; anywhere else, or with no location, it's REMOTE.
  */
+/** True when this offline punch was already recorded, so the replay isn't a new activity. */
+export async function isReplayedPunch(ref: { checkInClientId: string | null } | { checkOutClientId: string | null }): Promise<boolean> {
+  if (Object.values(ref).every((v) => !v)) return false;
+  return (await db.attendanceSession.count({ where: ref })) > 0;
+}
+
 export async function checkIn(employeeId: string, location: PunchLocation | null, now = new Date(), clientId: string | null = null) {
   // A replayed offline punch (same client id) returns the log as it is instead of failing with ALREADY_CHECKED_IN.
   const replay = await replayedLog(employeeId, { checkInClientId: clientId });

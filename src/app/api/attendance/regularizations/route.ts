@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireSession, route, readJson, can, forbidden } from "@/lib/authz";
 import { regularizationSchema, regularizationListQuery, parseQuery } from "@/lib/validators";
 import { onRegularizationSubmitted } from "@/lib/notification-events";
 import { requestRegularization } from "@/lib/attendance";
-import { toIsoDate } from "@/lib/dates";
+import { formatDate, toIsoDate } from "@/lib/dates";
 
 const include = {
   employee: { select: { id: true, firstName: true, lastName: true, empCode: true } },
@@ -52,5 +53,7 @@ export const POST = route(async (req) => {
   const created = await requestRegularization(session.employeeId, body);
   await onRegularizationSubmitted(created.id, session.organizationId);
   const full = await db.regularizationRequest.findUniqueOrThrow({ where: { id: created.id }, include });
-  return NextResponse.json(serialize(full), { status: 201 });
+  const request = serialize(full);
+  await logActivity(session, { action: "attendance.correction_requested", target: request.employee, summary: `Requested an attendance correction for ${formatDate(request.date)}` });
+  return NextResponse.json(request, { status: 201 });
 });

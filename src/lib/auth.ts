@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { jwt, organization } from "better-auth/plugins";
 import { expo } from "@better-auth/expo";
@@ -7,6 +7,7 @@ import { mcp } from "@better-auth/mcp";
 import type { AccessControl, Role } from "better-auth/plugins/access";
 import { defaultAc } from "better-auth/plugins/organization/access";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
+import { logUserActivity, memberTarget } from "./activity-record";
 import { authDb } from "./auth-db";
 import { dbUnscoped } from "./prisma";
 import { orgPrefix } from "./emp-code";
@@ -66,6 +67,27 @@ const baseURL = authBaseUrl();
 const previewOrigins = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((host) => `https://${host}`);
 const secret = process.env.BETTER_AUTH_SECRET ?? process.env.SESSION_SECRET;
 
+/**
+ * Better Auth's public organization endpoints whose own hooks don't say who acted or which organization was opened.
+ * Inviting, removing members and renaming aren't here: `roles` below leaves nobody the rights, so only the app's routes do them.
+ */
+const ACTIVITY_PATHS = new Set(["/organization/set-active", "/organization/leave", "/organization/update-member-role"]);
+
+/** Records a successful call to one of ACTIVITY_PATHS from what the endpoint returned. */
+async function logOrganizationEndpoint(path: string, returned: Record<string, unknown>, actor: string) {
+  if (path === "/organization/set-active") {
+    if (typeof returned.id === "string") await logUserActivity(returned.id, actor, { action: "access.opened", summary: "Opened the organization" });
+    return;
+  }
+  // Both answer with the member.
+  const { organizationId, userId, role } = returned;
+  if (typeof organizationId !== "string" || typeof userId !== "string") return;
+  if (path === "/organization/leave") return logUserActivity(organizationId, actor, { action: "members.left", summary: "Left the organization" });
+  // Refused to everyone but the organization's owner.
+  const target = await memberTarget(organizationId, userId);
+  await logUserActivity(organizationId, actor, { action: "members.role_changed", target, summary: `Changed ${target.name}'s organization role to ${role}` });
+}
+
 export const auth = betterAuth({
   baseURL,
   // peoplehub:// is the mobile app's scheme (mobile/app.json): OAuth callbacks return to it.
@@ -117,6 +139,13 @@ export const auth = betterAuth({
       const email = (ctx.body as { email?: unknown } | undefined)?.email;
       if (typeof email !== "string" || !(await pendingInvitation(email))) throw new APIError("FORBIDDEN", { message: INVITE_ONLY });
     }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (!ACTIVITY_PATHS.has(ctx.path)) return;
+      const returned = ctx.context.returned;
+      if (!returned || typeof returned !== "object" || returned instanceof Error) return;
+      const actor = (await getSessionFromCtx(ctx))?.user.id;
+      if (actor) await logOrganizationEndpoint(ctx.path, returned as Record<string, unknown>, actor);
+    }),
   },
   databaseHooks: {
     session: {
@@ -130,6 +159,11 @@ export const auth = betterAuth({
           });
           if (memberships.length !== 1) return;
           return { data: { ...session, activeOrganizationId: memberships[0].organizationId } };
+        },
+        // Someone in several organizations is recorded when they open one (hooks.after).
+        after: async (session) => {
+          const organizationId = session.activeOrganizationId;
+          if (typeof organizationId === "string") await logUserActivity(organizationId, session.userId, { action: "access.signed_in", summary: "Signed in" });
         },
       },
     },
@@ -166,7 +200,7 @@ export const auth = betterAuth({
           const slug = await uniqueOrganizationSlug(name);
           return { data: { ...org, name, slug } };
         },
-        afterCreateOrganization: async ({ organization: org }) => {
+        afterCreateOrganization: async ({ organization: org, user }) => {
           await dbUnscoped.organization.update({
             where: { id: org.id },
             data: { empPrefix: orgPrefix(org.name) },
@@ -174,7 +208,12 @@ export const auth = betterAuth({
           });
           const { ensureTrialSubscription } = await import("./subscription");
           await ensureTrialSubscription(org.id);
+          await logUserActivity(org.id, user.id, { action: "organization.created", summary: `Created the organization ${org.name}` });
         },
+        afterAcceptInvitation: async ({ organization: org, user }) =>
+          logUserActivity(org.id, user.id, { action: "members.joined", summary: "Accepted their invitation and joined the organization" }),
+        afterRejectInvitation: async ({ organization: org, user }) =>
+          logUserActivity(org.id, user.id, { action: "members.invitation_declined", summary: "Declined their invitation" }),
       },
       sendInvitationEmail: async ({ id, email, organization: org, inviter }) => {
         const { sendOrganizationInvitation } = await import("./email/auth");

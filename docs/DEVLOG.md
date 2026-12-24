@@ -123,10 +123,31 @@ Journal entry template:
 
 | D-55 | 2026-12-24 | API request helpers are memoised through an `AsyncLocalStorage` map (`src/lib/request-memo.ts`: `withRequestMemo()`, `memo()`), and `route()` wraps every handler in `withRequestMemo()`. `readIdentity`, `resolve` and timezone/org settings helpers remain wrapped in React `cache()`, which covers Server Components; outside a React render `memo()` is the actual single-call cache. | React `cache()` does not memoise inside Next 16 Route Handlers: a probe calling a cached function twice returned two calls because no React dispatcher is active. Without ALS each tenant query's `activeOrgId()` re-ran `getRequestIdentity()` (`auth.api.getSession()` + `Member` lookup), and each route re-resolved the session, multiplying DB round trips per page load. | `src/lib/request-memo.ts`, `src/lib/authz.ts` (`route`, `resolve`), `src/lib/request-auth.ts`, `src/lib/timezone.ts`, `src/lib/access-roles.ts` |
 | D-56 | 2026-12-24 | Added Employee composite indexes `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` (`prisma/migrations/20261226030000_employee_tenant_indexes`). | Directory, lookups, department presence and direct-report queries filter on these tenant-scoped columns; the only prior Employee index was `organizationId`. | `prisma/schema.prisma`, `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql` |
+| D-57 | 2026-12-24 | **Activity log is written explicitly by each route, after the change is saved, best effort** (`logActivity` / `logChanges`; a failure goes to `console.error`). Rows have no foreign keys and carry copied names. A test fails when a mutating route neither records nor is listed as exempt. | A Prisma extension or database trigger would catch everything but only sees rows, not intent ("approved leave" vs. three table writes), nor the actor in jobs. Writing inside each transaction would make a log failure block the action. Tradeoff: a crash between the two writes loses that entry. | `src/lib/activity.ts`, `src/lib/activity-record.ts`, `src/lib/__tests__/activity-coverage.test.ts` |
+| D-58 | 2026-12-24 | The log is for organization admins only (not a grantable permission), on every plan, and never pruned. It never holds secrets, personal / identity / bank values (field names only), leave reasons, decision notes or punch coordinates; the platform operator appears as "Platform administrator". | It shows what everyone did, including HR, so a custom role shouldn't open it. Admins can already see the underlying records; the log shouldn't be a second copy of sensitive data that outlives them. | `src/app/api/activity/route.ts`, `src/lib/activity.ts` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-24: Activity log for organization admins (T22)
+
+**Changed**
+- **Table (`prisma/schema.prisma`, new migration `20261227000000_activity_log`):** before, nothing recorded who changed what (only leave balance adjustments had a ledger). Now `ActivityLog` holds actor, source (`APP`, `AI_ASSISTANT`, `SYSTEM`, `PLATFORM`), action (`<category>.<event>`), target, summary and before/after `changes`. RLS on; removed only by `deleteOrganization()`.
+- **Writing:** every organization-level mutating route records after saving; edits record only fields whose value changed, and a save that changes nothing records nothing. Jobs record automatic check-outs and re-routed approvals. MCP tools go through the same handlers, marked by `Session.viaAssistant`. A replayed offline punch is recorded once.
+- **Sign-ins and membership (`src/lib/auth.ts`):** `session.create.after`, `hooks.after` (`set-active`, `leave`, `update-member-role`) and organization hooks (created, invitation accepted or declined). `activity-record.ts` is split from `activity.ts` because `activity.ts` → `db.ts` → `request-auth.ts` → `auth.ts` would be a cycle.
+- **Reading:** `GET /api/activity` (keyset pagination on `createdAt`, `id`; filters by category, source, person, text, and days in the viewer's time zone) and the `/activity` page, linked in the Admin section of the sidebar.
+- **Contract:** `/api/activity` and `ActivityItem` in `openapi/peoplehub.yaml`; one request added to the Postman collection.
+
+**Decisions:** D-57 (new), D-58 (new)
+
+**Key files:** `src/lib/activity.ts`, `src/lib/activity-record.ts`, `src/lib/activity-catalog.ts`, `src/app/api/activity/route.ts`, `src/app/(app)/activity/`, `src/lib/auth.ts`, `src/lib/__tests__/activity*.test.ts`
+
+**Commits:** none yet
+
+**Verified:** on a throwaway Postgres 16 container: full suite 344 passed, 6 skipped, 2 failed; the same 2 (`attendance-jobs.test.ts` auto-logout, `email-settings.test.ts` type list) fail on unmodified `c1ea7bf`. `tsc` clean, `eslint src` 0 errors, `next build` passes, spec lint clean. Production build driven in headless Chrome: list, expand, load more, search, category filter, empty state, 390 px width; a non-admin gets 403 from the API and a redirect from the page. Production not touched.
+
+**Follow-ups:** apply the migration with `npx prisma migrate deploy` before the new code serves traffic; the log starts empty (no backfill); decide on retention if the table grows; fix the 2 failing tests.
 
 ### 2026-12-24: Request-scoped auth memo, batched attendance report and Employee indexes
 
@@ -433,7 +454,7 @@ Journal entry template:
 
 ## 4. Open items
 
-- **Roadmap:** T19 leave policy rules; T22 audit log; T23–T28 offboarding, onboarding, documents, bulk import/export, reports, payroll export; F1 browser click-through; F2 mobile catch-up; F4 Expo push. See [`TODO.md`](./TODO.md).
+- **Roadmap:** T19 leave policy rules; T23–T28 offboarding, onboarding, documents, bulk import/export, reports, payroll export; F1 browser click-through; F2 mobile catch-up; F4 Expo push. See [`TODO.md`](./TODO.md).
 - **Auth:** move `../mobile` to Better Auth, then remove the Clerk bridge and `@clerk/backend`; organization logo upload; leave organization.
 - **MCP:** Whether `org.mcp` should be on by default for employees (needed for the self-service tools without a custom role).
 - **Environment:** `CRON_SECRET` (Vercel + GitHub secrets), `SECRETS_KEY`, `PLATFORM_ADMIN_EMAILS`, `NEXT_PUBLIC_ANDROID_APK_URL`, Google OAuth client (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) for sign-in and Calendar.
@@ -447,7 +468,39 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_62 commits, last `f56aeb3` on 2026-12-23._
+_63 commits, last `c1ea7bf` on 2026-12-24._
+
+### 2026-12-24
+
+- **`c1ea7bf`** fixed data caching for UX _(bugholic, 00:34)_
+  <details><summary>24 files</summary>
+
+  - modified: `docs/ARCHITECTURE.md`
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/STAR.md`
+  - modified: `openapi/peoplehub.yaml`
+  - modified: `package-lock.json`
+  - modified: `package.json`
+  - added: `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/app/api/attendance/report/route.ts`
+  - added: `src/app/api/me/organizations/route.ts`
+  - modified: `src/app/api/me/route.ts`
+  - modified: `src/app/select-org/page.tsx`
+  - added: `src/lib/__tests__/organization-choices.test.ts`
+  - added: `src/lib/__tests__/request-memo.test.ts`
+  - modified: `src/lib/access-roles.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/auth.ts`
+  - modified: `src/lib/authz.ts`
+  - added: `src/lib/organization-choices.ts`
+  - modified: `src/lib/request-auth.ts`
+  - added: `src/lib/request-memo.ts`
+  - modified: `src/lib/timezone.ts`
+
+  </details>
 
 ### 2026-12-23
 

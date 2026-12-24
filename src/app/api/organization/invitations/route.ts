@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
+import { BUILT_IN_ROLE_LABEL } from "@/lib/access-roles";
 import { requirePermission, route, readJson, badRequest, conflict, forbidden, isAdmin, notFound } from "@/lib/authz";
 import { dbUnscoped } from "@/lib/db";
 import { addMemberSchema } from "@/lib/validators";
@@ -47,6 +49,7 @@ export const POST = route(async (req) => {
     role: orgRoleFromRole(body.role),
     inviterId: session.userId,
   });
+  await logActivity(session, { action: "members.invited", target: { name: email }, summary: `Invited ${email} as ${BUILT_IN_ROLE_LABEL[body.role]}` });
   return NextResponse.json(invitation, { status: 201 });
 });
 
@@ -55,10 +58,12 @@ export const DELETE = route(async (req) => {
   const session = await requirePermission("org.members");
   const id = new URL(req.url).searchParams.get("id");
   if (!id) throw badRequest("Missing invitation id", "MISSING_ID");
+  const invitation = await dbUnscoped.invitation.findFirst({ where: { id, organizationId: session.organizationId }, select: { email: true } });
   const { count } = await dbUnscoped.invitation.updateMany({
     where: { id, organizationId: session.organizationId, status: "pending" },
     data: { status: "canceled" },
   });
-  if (!count) throw notFound("Invitation");
+  if (!count || !invitation) throw notFound("Invitation");
+  await logActivity(session, { action: "members.invitation_revoked", target: { name: invitation.email }, summary: `Revoked the invitation for ${invitation.email}` });
   return NextResponse.json({ ok: true });
 });

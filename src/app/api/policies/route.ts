@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requireSession, requirePermission, route } from "@/lib/authz";
 import { policyCreateSchema } from "@/lib/validators";
@@ -28,5 +29,6 @@ export const POST = route(async (req) => {
     await db.policy.delete({ where: { id: policy.id } }).catch(() => {});
     throw err;
   }
+  await logActivity(session, { action: "policies.created", target: { id: policy.id, name: policy.title }, summary: `Published the policy ${policy.title}` });
   return NextResponse.json(serializePolicy(policy), { status: 201 });
 });

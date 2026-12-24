@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { readJson, requirePermission, route } from "@/lib/authz";
 import { attendanceImportSchema } from "@/lib/validators";
 import { importAttendance } from "@/lib/attendance-admin";
@@ -12,5 +13,14 @@ import { importAttendance } from "@/lib/attendance-admin";
 export const POST = route(async (req) => {
   const session = await requirePermission("attendance.edit");
   const body = attendanceImportSchema.parse(await readJson(req));
-  return NextResponse.json(await importAttendance(body.csv, session.employeeId, { dryRun: body.dryRun, reason: body.reason }));
+  const result = await importAttendance(body.csv, session.employeeId, { dryRun: body.dryRun, reason: body.reason });
+  if (result.applied) {
+    const people = [...new Set(result.rows.flatMap((r) => (r.employee && r.action !== "unchanged" ? [r.employee.name] : [])))];
+    await logActivity(session, {
+      action: "attendance.imported",
+      summary: `Imported ${result.applied} day${result.applied === 1 ? "" : "s"} of attendance from CSV for ${people.length} ${people.length === 1 ? "person" : "people"}`,
+      changes: [{ field: "Employees", from: null, to: people.join(", ") }],
+    });
+  }
+  return NextResponse.json(result);
 });

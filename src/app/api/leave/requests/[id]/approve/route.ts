@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requireSession, route, notFound, assertCanApprove } from "@/lib/authz";
 import { onLeaveDecided } from "@/lib/notification-events";
 import { decisionSchema } from "@/lib/validators";
-import { approveLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
+import { approveLeave, describeLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,5 +18,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
   await approveLeave(id, session.employeeId, note);
   await onLeaveDecided(id, session.employeeId);
   const full = await db.leaveRequest.findUniqueOrThrow({ where: { id }, include: leaveRequestInclude });
-  return NextResponse.json(serializeLeaveRequest(full));
+  const request = serializeLeaveRequest(full);
+  await logActivity(session, { action: "leave.approved", target: request.employee, summary: `Approved ${request.employee.name}'s ${describeLeave(request)}` });
+  return NextResponse.json(request);
 });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { requireSession, route } from "@/lib/authz";
-import { cancelLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
+import { cancelLeave, describeLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
 import { db } from "@/lib/db";
 import { onLeaveCancelled } from "@/lib/notification-events";
 
@@ -12,5 +13,7 @@ export const POST = route<Ctx>(async (_req, { params }) => {
   await cancelLeave(id, session.employeeId);
   await onLeaveCancelled(id, session.organizationId);
   const full = await db.leaveRequest.findUniqueOrThrow({ where: { id }, include: leaveRequestInclude });
-  return NextResponse.json(serializeLeaveRequest(full));
+  const request = serializeLeaveRequest(full);
+  await logActivity(session, { action: "leave.cancelled", target: request.employee, summary: `Cancelled their ${describeLeave(request)}` });
+  return NextResponse.json(request);
 });

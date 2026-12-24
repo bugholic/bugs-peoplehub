@@ -1,10 +1,22 @@
 import { NextResponse } from "next/server";
+import { diffFields, logChanges } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requirePermission, route, readJson, conflict } from "@/lib/authz";
 import { updateLeaveType } from "@/lib/leave";
 import { leaveTypeUpdateSchema } from "@/lib/validators";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+const LOGGED_FIELDS = {
+  name: "Name",
+  code: "Code",
+  annualQuota: "Annual quota (days)",
+  paid: "Paid",
+  carryForward: "Carry forward",
+  maxCarryForward: "Carry-forward cap (days)",
+  allowHalfDay: "Half days allowed",
+  active: "Active",
+};
 
 /**
  * Edit a leave type. Carry-forward settings apply immediately (carry is computed on read).
@@ -26,6 +38,13 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     if (clash) throw conflict("A leave type with this name or code already exists", "DUPLICATE");
   }
 
+  const before = await db.leaveType.findUnique({ where: { id } });
   const { type, balancesUpdated } = await updateLeaveType(id, body, session.employeeId);
+  await logChanges(session, {
+    action: "leave.type_updated",
+    target: type,
+    summary: `Updated the leave type ${type.name}${balancesUpdated ? `, changing ${balancesUpdated} balance${balancesUpdated === 1 ? "" : "s"}` : ""}`,
+    changes: diffFields(LOGGED_FIELDS, before ?? {}, type),
+  });
   return NextResponse.json({ ...type, balancesUpdated });
 });

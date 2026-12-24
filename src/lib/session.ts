@@ -21,6 +21,8 @@ export type Session = {
   permissions: Permission[];
   /** The organization's plan: modules and employee cap. `active` is false when deactivated or expired. */
   plan: PlanAccess;
+  /** Set when their AI assistant is acting for them (src/lib/mcp/session.ts); the activity log says so. */
+  viaAssistant?: boolean;
 };
 
 /**

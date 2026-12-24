@@ -1,5 +1,6 @@
 import type { Employee } from "@/generated/prisma/client";
 import { db, dbUnscoped } from "./db";
+import { employeeTarget, recordActivity } from "./activity-record";
 import { nextEmpCode } from "./org";
 import { assertWithinEmployeeLimit } from "./subscription";
 import type { RequestUser } from "./request-auth";
@@ -71,7 +72,12 @@ export async function provisionEmployee(
   const unlinked = await db.employee.findFirst({
     where: { email: { equals: email, mode: "insensitive" }, clerkUserId: null },
   });
-  if (unlinked) return db.employee.update({ where: { id: unlinked.id }, data: { clerkUserId: userId } });
+  if (unlinked) {
+    const employee = await db.employee.update({ where: { id: unlinked.id }, data: { clerkUserId: userId } });
+    const target = employeeTarget(employee);
+    await recordActivity(organizationId, target, "APP", { action: "employees.linked", target, summary: `Signed in for the first time and was linked to employee ${employee.empCode}` });
+    return employee;
+  }
 
   // A brand-new record counts against the plan's active-employee cap.
   await assertWithinEmployeeLimit(organizationId, 1);
@@ -81,7 +87,7 @@ export async function provisionEmployee(
   const empCode = await nextEmpCode(organizationId);
   const { firstName, lastName } = nameParts(user, email);
   try {
-    return await db.employee.create({
+    const employee = await db.employee.create({
       data: {
         empCode,
         firstName: firstName || email.split("@")[0],
@@ -91,6 +97,9 @@ export async function provisionEmployee(
         clerkUserId: userId,
       },
     });
+    const target = employeeTarget(employee);
+    await recordActivity(organizationId, target, "APP", { action: "employees.self_created", target, summary: `Signed in for the first time and was added as employee ${empCode}` });
+    return employee;
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;
     // Lost a race for this user (concurrent first requests) -> use the winner's row.

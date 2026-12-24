@@ -1,0 +1,11 @@
+$kind: http-request
+description: Pass nextCursor back as cursor, with the same filters, for the next page.
+url: "{{baseUrl}}/api/activity?category=employees&limit=50"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  category: employees
+  limit: "50"
+settings: {}
+order: 1000

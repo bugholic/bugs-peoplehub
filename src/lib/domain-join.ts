@@ -1,4 +1,5 @@
 import { dbUnscoped } from "./db";
+import { logUserActivity } from "./activity-record";
 import { addMember } from "./members";
 import { assertWithinEmployeeLimit } from "./subscription";
 
@@ -52,7 +53,10 @@ export async function joinOrganizationsByEmailDomain(user: EmailOwner & { id: st
   for (const { id } of orgs) {
     try {
       await assertWithinEmployeeLimit(id, 1);
-      if (await addMember(id, user.id, "member")) joined.push(id);
+      if (await addMember(id, user.id, "member")) {
+        joined.push(id);
+        await logUserActivity(id, user.id, { action: "members.joined", summary: "Joined the organization through the company email domain" });
+      }
     } catch (e) {
       // Plan full: leave them to be added by an admin rather than failing sign-in.
       console.warn(`[domain-join] could not add ${user.id} to ${id}:`, e instanceof Error ? e.message : e);

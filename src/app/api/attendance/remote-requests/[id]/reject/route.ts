@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { employeeTarget, logActivity } from "@/lib/activity";
+import { formatDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { forbidden, requirePermission, route, notFound } from "@/lib/authz";
 import { decisionSchema } from "@/lib/validators";
@@ -17,5 +19,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
   await decideRemoteRequest(id, session.employeeId, false, note);
   await onRemoteDecided(id, session.employeeId);
   const updated = await db.remoteWorkRequest.findUniqueOrThrow({ where: { id }, include: remoteRequestInclude });
+  const target = employeeTarget(updated.employee);
+  await logActivity(session, { action: "attendance.remote_rejected", target, summary: `Rejected ${target.name}'s remote work on ${formatDate(updated.date)}` });
   return NextResponse.json(serializeRemoteRequest(updated));
 });

@@ -1,5 +1,12 @@
 # Work log (STAR)
 
+## 2026-12-24: Activity log for organization admins
+
+- **Situation:** Nothing recorded who changed an employee, role, balance or setting, so an admin could not answer "who did this?". Changes arrive through API routes, scheduled jobs, AI assistants (MCP), the platform console and Better Auth's own endpoints.
+- **Task:** Record every organization-level action and give admins a searchable view, without storing sensitive values, failing the action when logging fails, or touching the production database that `.env` points at.
+- **Action:** Added an append-only `ActivityLog` table and explicit post-save logging in each route, with field diffs for edits; used Better Auth hooks for sign-ins and membership; split the writer into its own module to avoid an import cycle with `auth.ts`; added a keyset-paginated admin API and page. Wrote a test that scans every route file and fails when a mutating handler neither logs nor is exempt. Real-endpoint tests showed Better Auth refuses `remove-member` even to owners here, so the hook planned for it was dropped.
+- **Result:** 344 tests pass on a throwaway Postgres; the 2 failures also occur on the unmodified commit. Type check, lint, build and spec lint pass. The page was checked in headless Chrome on desktop and mobile widths. The migration is not yet applied to production.
+
 ## 2026-12-24: Removed repeated auth and settings queries from API route handlers
 
 - **Situation:** Screens fetched several API routes whose handlers depended on tenant-scoped Prisma queries. Each tenant query awaited `activeOrgId()`, which re-ran `getRequestIdentity()` (`auth.api.getSession()` plus `Member` lookup), and Redis-style assumptions about React `cache()` memoising across calls turned out false for Route Handlers in Next.js 16. A temporary probe route calling a `cache()`-wrapped function twice returned `{"a":1,"b":2,"calls":2}`.

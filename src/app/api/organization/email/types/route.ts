@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { diffList, logChanges } from "@/lib/activity";
 import { readJson, requirePermission, route } from "@/lib/authz";
 import { getEmailTypePrefs, saveEmailTypePrefs } from "@/lib/email/settings";
 import { ensureOrganization } from "@/lib/org";
@@ -16,5 +17,13 @@ export const PUT = route(async (req) => {
   const session = await requirePermission("org.email");
   await ensureOrganization(session.organizationId);
   const { disabled } = emailTypesSchema.parse(await readJson(req));
-  return NextResponse.json({ types: await saveEmailTypePrefs(disabled) });
+  const on = (types: Awaited<ReturnType<typeof getEmailTypePrefs>>) => types.filter((t) => t.enabled).map((t) => t.label);
+  const before = await getEmailTypePrefs();
+  const types = await saveEmailTypePrefs(disabled);
+  await logChanges(session, {
+    action: "organization.email_types_updated",
+    summary: "Changed which notifications are emailed",
+    changes: diffList("Emails", on(before), on(types)),
+  });
+  return NextResponse.json({ types });
 });

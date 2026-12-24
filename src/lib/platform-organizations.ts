@@ -57,6 +57,7 @@ export async function deleteOrganization(organizationId: string): Promise<{ file
     dbUnscoped.policy.deleteMany({ where }),
     dbUnscoped.emailSettings.deleteMany({ where }),
     dbUnscoped.idempotentRequest.deleteMany({ where }),
+    dbUnscoped.activityLog.deleteMany({ where }),
     dbUnscoped.subscriptionEvent.deleteMany({ where }),
     dbUnscoped.subscription.deleteMany({ where }),
   ]);

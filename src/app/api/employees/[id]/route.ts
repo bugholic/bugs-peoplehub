@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@/generated/prisma/client";
+import { diffFields, employeeTarget, logActivity, logChanges, personName } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requireSession, requirePermission, route, readJson, notFound, forbidden, can } from "@/lib/authz";
 import { badRequest, conflict } from "@/lib/errors";
@@ -35,6 +37,31 @@ const detail = {
   clerkUserId: true,
 } as const;
 
+const LOGGED_FIELDS = {
+  firstName: "First name",
+  lastName: "Last name",
+  email: "Email",
+  phone: "Phone",
+  joinDate: "Join date",
+  status: "Status",
+  department: "Department",
+  designation: "Designation",
+  location: "Location",
+  shift: "Shift",
+  reportingManager: "Reporting manager",
+};
+
+/** The record as the activity log shows it: names instead of ids. */
+const loggedView = (e: Prisma.EmployeeGetPayload<{ select: typeof detail }>) => ({
+  ...e,
+  status: e.status === "ACTIVE" ? "Active" : "Inactive",
+  department: e.department?.name,
+  designation: e.designation?.name,
+  location: e.location?.name,
+  shift: e.shift?.name,
+  reportingManager: e.reportingManager && personName(e.reportingManager),
+});
+
 /** Refuses a manager who is the employee or anywhere below them in the reporting line. */
 async function assertNoReportingCycle(employeeId: string, managerId: string) {
   const seen = new Set<string>();
@@ -60,7 +87,7 @@ export const GET = route<Ctx>(async (_req, { params }) => {
 export const PATCH = route<Ctx>(async (req, { params }) => {
   const session = await requireSession();
   const { id } = await params;
-  const existing = await db.employee.findUnique({ where: { id } });
+  const existing = await db.employee.findUnique({ where: { id }, select: { ...detail, reportingManagerId: true } });
   if (!existing) throw notFound("Employee");
 
   const admin = can(session, "employees.edit");
@@ -99,15 +126,28 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
     managerChanged: reportingManagerId !== undefined && reportingManagerId !== existing.reportingManagerId,
     deactivated: existing.status === "ACTIVE" && employee.status === "INACTIVE",
   });
+  const target = employeeTarget(employee);
+  const statusChanged = existing.status !== employee.status;
+  const verb = !statusChanged ? "Updated" : employee.status === "ACTIVE" ? "Reactivated" : "Deactivated";
+  await logChanges(session, {
+    action: !statusChanged ? "employees.updated" : employee.status === "ACTIVE" ? "employees.reactivated" : "employees.deactivated",
+    target,
+    summary: id === session.employeeId ? "Updated their own details" : `${verb} ${target.name}${statusChanged ? "" : "'s details"}`,
+    changes: diffFields(LOGGED_FIELDS, loggedView(existing), loggedView(employee)),
+  });
   return NextResponse.json(serialize(employee));
 });
 
 export const DELETE = route<Ctx>(async (_req, { params }) => {
-  await requirePermission("employees.deactivate");
+  const session = await requirePermission("employees.deactivate");
   const { id } = await params;
   const existing = await db.employee.findUnique({ where: { id } });
   if (!existing) throw notFound("Employee");
   const employee = await db.employee.update({ where: { id }, data: { status: "INACTIVE" }, select: detail });
-  if (existing.status === "ACTIVE") await onEmployeeChanged(id, { managerChanged: false, deactivated: true });
+  if (existing.status === "ACTIVE") {
+    await onEmployeeChanged(id, { managerChanged: false, deactivated: true });
+    const target = employeeTarget(employee);
+    await logActivity(session, { action: "employees.deactivated", target, summary: `Deactivated ${target.name}` });
+  }
   return NextResponse.json(serialize(employee));
 });

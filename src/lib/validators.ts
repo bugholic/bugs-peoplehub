@@ -6,6 +6,7 @@ import { isPermission } from "./permissions";
 import { normalizePhone } from "./phone";
 import { BLOOD_GROUPS, EMPLOYMENT_TYPES, GENDERS, MARITAL_STATUSES } from "./profile-fields";
 import { NOTIFICATION_TYPES } from "./notification-catalog";
+import { ACTIVITY_CATEGORY_KEYS, ACTIVITY_SOURCES } from "./activity-catalog";
 
 const isoDate = z.string().refine(isIsoDate, "Must be a date in YYYY-MM-DD format");
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be a time in HH:mm format");
@@ -411,6 +412,19 @@ export const notificationListQuery = z.object({
   unread: z.enum(["true", "false"]).optional().transform((v) => v === "true"),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
+
+export const activityListQuery = z
+  .object({
+    category: z.enum(ACTIVITY_CATEGORY_KEYS).optional(),
+    source: z.enum(ACTIVITY_SOURCES).optional(),
+    employeeId: id.optional(),
+    q: z.string().trim().max(100).optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    cursor: id.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, { path: ["to"], message: "Must not be before the start date" });
 
 /** `ids` omitted = mark all read. */
 export const notificationReadSchema = z.object({ ids: z.array(id).min(1).max(200).optional() }).strict();

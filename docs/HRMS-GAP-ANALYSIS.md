@@ -38,7 +38,7 @@ _The work plan and progress for these items is tracked in [`TODO.md`](./TODO.md)
 | A14 | Lifecycle is only `ACTIVE`/`INACTIVE`: no termination reason, last working day, rehire. |
 | A15 | Thin profile: no DOB, gender, address, emergency contact, bank, ID numbers (PAN/Iqama/etc.), employment type, probation end, notice period, job history. |
 | A16 | **No notifications** (email / push / in-app) for any approval event, no reminders. |
-| A17 | **No audit trail** of who changed which field / role / balance. |
+| A17 | ~~**No audit trail** of who changed which field / role / balance.~~ Done 2026-12-24 (T22): `/activity`. |
 | A18 | No bulk employee import / export. |
 | A19 | No permission for sensitive fields (salary, bank, IDs) or "view team profile". |
 

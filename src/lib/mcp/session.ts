@@ -80,5 +80,5 @@ export async function resolveMcpSession(userId: string, wanted?: string | null):
       `Your role in ${organization.name} doesn't allow connecting an AI assistant to PeopleHub. Ask an admin to turn on "Connect AI assistants (MCP)" for your role in Roles & permissions.`,
     );
   }
-  return { session, organization, organizations };
+  return { session: { ...session, viaAssistant: true }, organization, organizations };
 }

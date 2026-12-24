@@ -4,7 +4,7 @@ import { db } from "./db";
 import { resolveApprover } from "./approvals";
 import { currentCycleYear, employeeTimeZone, locationWeekOff, organizationYearStart } from "./timezone";
 import { badRequest, conflict, notFound, forbidden } from "./errors";
-import { eachDay, isWeekend, parseIsoDate, toIsoDate, todayIso } from "./dates";
+import { eachDay, formatDate, isWeekend, parseIsoDate, toIsoDate, todayIso } from "./dates";
 import { DEFAULT_YEAR_START_MONTH, cycleBounds, cycleLabel, cycleName, cycleYearOf, monthsLeftInCycle } from "./year-cycle";
 
 export type DayPart = "FULL" | "FIRST_HALF" | "SECOND_HALF";
@@ -557,6 +557,12 @@ export const leaveRequestInclude = {
   employee: { select: { id: true, firstName: true, lastName: true, empCode: true } },
   approver: { select: { id: true, firstName: true, lastName: true } },
 } satisfies Prisma.LeaveRequestInclude;
+
+/** "Casual Leave, 02 Dec 2026 – 03 Dec 2026" for the activity log. Never the reason, which can be medical. */
+export function describeLeave(r: { leaveType: { name: string }; groupId: string | null; fromDate: string; toDate: string }): string {
+  const dates = r.fromDate === r.toDate ? formatDate(r.fromDate) : `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`;
+  return `${r.groupId ? `combined leave including ${r.leaveType.name}` : r.leaveType.name}, ${dates}`;
+}
 
 export function serializeLeaveRequest(r: Prisma.LeaveRequestGetPayload<{ include: typeof leaveRequestInclude }>) {
   return {

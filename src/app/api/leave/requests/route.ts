@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { dateRange, logActivity } from "@/lib/activity";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireSession, route, readJson, can, forbidden } from "@/lib/authz";
 import { leaveApplySchema, leaveCombinedApplySchema, leaveListQuery, parseQuery } from "@/lib/validators";
 import { onLeaveSubmitted } from "@/lib/notification-events";
-import { applyCombinedLeave, applyLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
+import { applyCombinedLeave, applyLeave, describeLeave, leaveRequestInclude, serializeLeaveRequest } from "@/lib/leave";
 import { organizationYearStart } from "@/lib/timezone";
 import { cycleBounds } from "@/lib/year-cycle";
 
@@ -47,11 +48,19 @@ export const POST = route(async (req) => {
       include: leaveRequestInclude,
       orderBy: { fromDate: "asc" },
     });
-    return NextResponse.json({ groupId: created[0].groupId, items: parts.map(serializeLeaveRequest) }, { status: 201 });
+    const items = parts.map(serializeLeaveRequest);
+    await logActivity(session, {
+      action: "leave.requested",
+      target: items[0].employee,
+      summary: `Applied for combined leave (${items.map((p) => p.leaveType.name).join(" + ")}), ${dateRange(items[0].fromDate, items[items.length - 1].toDate)}`,
+    });
+    return NextResponse.json({ groupId: created[0].groupId, items }, { status: 201 });
   }
   const body = leaveApplySchema.parse(json);
   const created = await applyLeave(session.employeeId, body);
   await onLeaveSubmitted(created.id, session.organizationId);
   const full = await db.leaveRequest.findUniqueOrThrow({ where: { id: created.id }, include: leaveRequestInclude });
-  return NextResponse.json(serializeLeaveRequest(full), { status: 201 });
+  const request = serializeLeaveRequest(full);
+  await logActivity(session, { action: "leave.requested", target: request.employee, summary: `Applied for ${describeLeave(request)}` });
+  return NextResponse.json(request, { status: 201 });
 });
