@@ -1,3 +1,4 @@
+import { employeeTargetById, logSystemActivity } from "./activity";
 import { currentOrganizationId, db } from "./db";
 import { orgRolesByUser, employeesWithPermission, organizationRoleDefaults } from "./access-roles";
 import { effectivePermissions, type RoleDefaults } from "./permissions";
@@ -108,6 +109,12 @@ async function announce(moves: Moved[], why: string) {
     const key = `${m.to}|${m.group ?? m.requestId}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const approver = m.to ? (await employeeTargetById(m.to)).name : "HR";
+    await logSystemActivity({
+      action: m.kind === "leave" ? "leave.approval_moved" : "attendance.approval_moved",
+      target: await employeeTargetById(m.applicant),
+      summary: `Moved ${m.summary} to ${approver} for approval. ${why}`,
+    });
     const approvalModule: ApprovalModule = m.kind === "leave" ? "leave" : "attendance";
     const to = m.to ? [m.to] : await hrFor(approvalModule);
     await notify(

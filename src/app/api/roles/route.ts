@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { diffList, logActivity } from "@/lib/activity";
+import { permissionLabels } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { requireSession, route, readJson } from "@/lib/authz";
 import { accessRoleSchema } from "@/lib/validators";
@@ -58,11 +60,17 @@ export const GET = route(async () => {
 });
 
 export const POST = route(async (req) => {
-  await requireSession("ADMIN");
+  const session = await requireSession("ADMIN");
   const body = accessRoleSchema.parse(await readJson(req));
   await assertUniqueRoleName(body.name);
   const role = await db.accessRole.create({
     data: { name: body.name, description: body.description || null, permissions: [...new Set(body.permissions)] },
+  });
+  await logActivity(session, {
+    action: "roles.created",
+    target: role,
+    summary: `Created the role ${role.name}`,
+    changes: diffList("Permissions", [], permissionLabels(role.permissions)),
   });
   return NextResponse.json(serializeAccessRole(role), { status: 201 });
 });

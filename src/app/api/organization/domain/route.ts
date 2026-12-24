@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { diffFields, logChanges } from "@/lib/activity";
 import { dbUnscoped } from "@/lib/db";
 import { badRequest, conflict, forbidden, isAdmin, readJson, requirePermission, route } from "@/lib/authz";
 import { ensureOrganization } from "@/lib/org";
@@ -25,7 +26,7 @@ export const PUT = route(async (req) => {
   const session = await requirePermission("org.members");
   if (!isAdmin(session)) throw forbidden("Only organization admins can change the company email domain");
   const body = emailDomainSchema.parse(await readJson(req));
-  await ensureOrganization(session.organizationId);
+  const before = await ensureOrganization(session.organizationId);
 
   let emailDomain: string | null = null;
   if (body.emailDomain !== null && body.emailDomain.trim() !== "") {
@@ -40,6 +41,11 @@ export const PUT = route(async (req) => {
 
   try {
     const org = await dbUnscoped.organization.update({ where: { id: session.organizationId }, data: { emailDomain }, select: { emailDomain: true } });
+    await logChanges(session, {
+      action: "members.domain_updated",
+      summary: org.emailDomain ? `Set the company email domain to ${org.emailDomain}` : "Removed the company email domain",
+      changes: diffFields({ emailDomain: "Company email domain" }, before, org),
+    });
     return NextResponse.json(org);
   } catch (e) {
     if (isUniqueViolation(e)) throw conflict("Another organization already uses this domain", "DOMAIN_TAKEN");

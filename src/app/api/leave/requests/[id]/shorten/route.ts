@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
+import { formatDate, toIsoDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { assertCanApprove, notFound, readJson, requireSession, route } from "@/lib/authz";
 import { leaveShortenSchema } from "@/lib/validators";
-import { leaveRequestInclude, serializeLeaveRequest, shortenLeave } from "@/lib/leave";
+import { describeLeave, leaveRequestInclude, serializeLeaveRequest, shortenLeave } from "@/lib/leave";
 import { onLeaveShortened } from "@/lib/notification-events";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -25,5 +27,12 @@ export const POST = route<Ctx>(async (req, { params }) => {
   const result = await shortenLeave(id, returnOn, note, revoke ? session.employeeId : undefined);
   await onLeaveShortened(id, session.organizationId, session.employeeId, result, returnOn, note);
   const full = await db.leaveRequest.findUniqueOrThrow({ where: { id }, include: leaveRequestInclude });
-  return NextResponse.json({ ...result, revoked: revoke, request: serializeLeaveRequest(full) });
+  const request = serializeLeaveRequest(full);
+  const was = describeLeave({ ...request, fromDate: toIsoDate(existing.fromDate), toDate: toIsoDate(existing.toDate) });
+  await logActivity(session, {
+    action: "leave.shortened",
+    target: request.employee,
+    summary: `Ended ${revoke ? `${request.employee.name}'s` : "their"} approved leave early (${was}); back on ${formatDate(returnOn)}`,
+  });
+  return NextResponse.json({ ...result, revoked: revoke, request });
 });

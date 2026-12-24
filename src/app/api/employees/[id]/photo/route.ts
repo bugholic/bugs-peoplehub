@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { employeeTargetById, logActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requireSession, route, notFound, forbidden, badRequest, can } from "@/lib/authz";
 import { assertCanSeeEmployee } from "@/lib/visibility";
@@ -49,6 +50,8 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   await putObject(photoKey(session.organizationId, id), bytes, type);
   const photoUrl = `/api/employees/${id}/photo?v=${Date.now()}`;
   await db.employee.update({ where: { id }, data: { photoUrl } });
+  const target = await employeeTargetById(id);
+  await logActivity(session, { action: "employees.photo_updated", target, summary: id === session.employeeId ? "Changed their own photo" : `Changed ${target.name}'s photo` });
   return NextResponse.json({ photoUrl });
 });
 
@@ -57,5 +60,7 @@ export const DELETE = route<Ctx>(async (_req, { params }) => {
   const session = await authorize(id);
   await deleteObject(photoKey(session.organizationId, id));
   await db.employee.update({ where: { id }, data: { photoUrl: null } });
+  const target = await employeeTargetById(id);
+  await logActivity(session, { action: "employees.photo_removed", target, summary: id === session.employeeId ? "Removed their own photo" : `Removed ${target.name}'s photo` });
   return NextResponse.json({ ok: true });
 });

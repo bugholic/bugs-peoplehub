@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { diffFields, logPlatformActivity } from "@/lib/activity";
 import { dbUnscoped } from "@/lib/db";
 import { route, readJson } from "@/lib/authz";
 import { requirePlatformAdminApi } from "@/lib/platform-auth";
@@ -43,6 +44,14 @@ export const POST = route<Ctx>(async (req, ctx) => {
   const { organizationId } = await ctx.params;
   await requireOrganization(organizationId);
   const body = subscriptionActionSchema.parse(await readJson(req));
+  const view = (s: Awaited<ReturnType<typeof getSubscriptionFor>>) => ({ plan: s.plan.name, status: s.status === "ACTIVE" ? "Active" : "Deactivated", expiresAt: s.expiresAt });
+  const before = view(await getSubscriptionFor(organizationId));
   const sub = await applySubscriptionAction({ organizationId, ...body, actor: admin });
+  // Payment details and notes stay in SubscriptionEvent, which only the platform console shows.
+  await logPlatformActivity(organizationId, {
+    action: "subscription.updated",
+    summary: `Updated the organization's subscription (${body.action.replaceAll("_", " ")})`,
+    changes: diffFields({ plan: "Plan", status: "Status", expiresAt: "Expires" }, before, view(sub)),
+  });
   return NextResponse.json({ subscription: serializeSubscription(sub) });
 });

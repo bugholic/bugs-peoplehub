@@ -13,6 +13,7 @@ tags:
   - name: Roles
   - name: Notifications
   - name: Policies
+  - name: Activity
   - name: Jobs
   - name: Platform
 
@@ -44,6 +45,39 @@ components:
       bearerFormat: JWT
       description: Clerk session token. Deprecated, accepted only for mobile app versions released before the move to Better Auth.
   schemas:
+    ActivityItem:
+      type: object
+      required: [id, action, source, actor, target, summary, changes, createdAt]
+      properties:
+        id: { type: string }
+        action: { type: string, description: "`<category>.<event>`, e.g. `leave.approved`" }
+        source: { type: string, enum: [APP, AI_ASSISTANT, SYSTEM, PLATFORM], description: "A person in the app, their AI assistant (MCP), a scheduled job, or the platform operator" }
+        actor:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, nullable: true, description: "Employee id; null for jobs, the platform operator and people without an employee record" }
+            name: { type: string }
+        target:
+          type: object
+          nullable: true
+          required: [id, name]
+          description: The employee it is about when there is one, else the thing changed.
+          properties:
+            id: { type: string, nullable: true }
+            name: { type: string }
+        summary: { type: string, example: "Approved Ann Lee's Casual Leave, 02 Dec 2026" }
+        changes:
+          type: array
+          description: Changed fields, formatted for display. Never includes secrets or personal, identity and bank values.
+          items:
+            type: object
+            required: [field, from, to]
+            properties:
+              field: { type: string }
+              from: { type: string, nullable: true }
+              to: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
     CalendarEvent:
       type: object
       properties:
@@ -865,6 +899,39 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
                   unreadCount: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/activity:
+    get:
+      tags: [Activity]
+      summary: The organization's activity log, newest first (org admins only)
+      description: "Append-only: there is no write endpoint. Pass `nextCursor` back as `cursor` with the same filters for the next page."
+      parameters:
+        - { name: category, in: query, schema: { type: string, enum: [employees, leave, attendance, organization, members, roles, policies, access, subscription] } }
+        - { name: source, in: query, schema: { type: string, enum: [APP, AI_ASSISTANT, SYSTEM, PLATFORM] } }
+        - { name: employeeId, in: query, schema: { type: string }, description: Done by or about this employee }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Text in the summary or a name }
+        - { name: from, in: query, schema: { type: string, format: date }, description: "First day, in the caller's time zone" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "Last day, inclusive, in the caller's time zone" }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ActivityItem" } }
+                  nextCursor: { type: string, nullable: true, description: null on the last page }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422":
+          description: Invalid filter
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/cron/daily:
     get:

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertRefsInOrg } from "@/lib/refs";
 import { requireSession, requirePermission, route, readJson } from "@/lib/authz";
 import { holidaySchema, parseQuery } from "@/lib/validators";
-import { toIsoDate } from "@/lib/dates";
+import { formatDate, toIsoDate } from "@/lib/dates";
 import { currentCycleYear, organizationYearStart } from "@/lib/timezone";
 import { cycleBounds, cycleLabel, cycleRange } from "@/lib/year-cycle";
 
@@ -40,11 +41,12 @@ export const GET = route(async (req) => {
 });
 
 export const POST = route(async (req) => {
-  await requirePermission("holidays.manage");
+  const session = await requirePermission("holidays.manage");
   const body = holidaySchema.parse(await readJson(req));
   await assertRefsInOrg({ locationId: body.locationId });
   const holiday = await db.holiday.create({
     data: { date: new Date(`${body.date}T00:00:00Z`), name: body.name, locationId: body.locationId },
   });
+  await logActivity(session, { action: "leave.holiday_created", target: holiday, summary: `Added the holiday ${holiday.name} on ${formatDate(body.date)}` });
   return NextResponse.json(serialize(holiday), { status: 201 });
 });

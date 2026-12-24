@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { diffFields, logChanges } from "@/lib/activity";
 import { dbUnscoped } from "@/lib/db";
 import { readJson, requireSession, route } from "@/lib/authz";
 import { ensureOrganization } from "@/lib/org";
@@ -19,6 +20,8 @@ export const GET = route(async () => {
 export const PATCH = route(async (req) => {
   const session = await requireSession("ADMIN");
   const { name } = organizationProfileSchema.parse(await readJson(req));
-  await ensureOrganization(session.organizationId);
-  return NextResponse.json(await dbUnscoped.organization.update({ where: { id: session.organizationId }, data: { name }, select }));
+  const before = await ensureOrganization(session.organizationId);
+  const updated = await dbUnscoped.organization.update({ where: { id: session.organizationId }, data: { name }, select });
+  await logChanges(session, { action: "organization.renamed", summary: `Renamed the organization to ${name}`, changes: diffFields({ name: "Name" }, before, updated) });
+  return NextResponse.json(updated);
 });

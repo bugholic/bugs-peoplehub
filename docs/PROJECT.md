@@ -1,6 +1,6 @@
 # PeopleHub
 
-Multi-tenant HRMS: employee directory, attendance, leave, holidays, notifications, roles, platform plans and an MCP server. History and reasoning live in [`DEVLOG.md`](./DEVLOG.md); structure in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+Multi-tenant HRMS: employee directory, attendance, leave, holidays, notifications, roles, an activity log for organization admins, platform plans and an MCP server. History and reasoning live in [`DEVLOG.md`](./DEVLOG.md); structure in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ## Setup
 
@@ -33,6 +33,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-24: Activity log at `/activity` (`GET /api/activity`) for organization admins: who did what, with before and after values (apply migration `20261227000000_activity_log`).
 - 2026-12-24: API requests now memoise identity, session resolution and organization settings per request (`AsyncLocalStorage`); attendance team report batches its queries; added composite `Employee` indexes (apply migration `20261226030000_employee_tenant_indexes` with `npx prisma migrate deploy`).
 - 2026-12-23: Platform console refuses to delete active plans and organizations with an active subscription; deactivate first.
 - 2026-12-23: Removed the Clerk import script (`npm run auth:import`); the production import is done.

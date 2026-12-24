@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { employeeTarget, logActivity } from "@/lib/activity";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireSession, requirePermission, route, readJson, can, conflict } from "@/lib/authz";
@@ -114,5 +115,7 @@ export const POST = route(async (req) => {
     select: summary,
   });
 
+  const target = employeeTarget(employee);
+  await logActivity(session, { action: "employees.created", target, summary: `Added ${target.name} (${employee.empCode}) to the directory` });
   return NextResponse.json(serialize(employee), { status: 201 });
 });

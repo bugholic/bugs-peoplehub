@@ -1,3 +1,4 @@
+import { employeeTargetById, logSystemActivity } from "../activity";
 import { db } from "../db";
 import { notify } from "../notifications";
 import { addDays, formatDate, formatTime, isWeekend, parseIsoDate, toIsoDate, todayIso } from "../dates";
@@ -97,6 +98,8 @@ export async function autoLogoutAfterShift(now = new Date()): Promise<number> {
     );
     if (!done) continue;
     closed++;
+    const target = await employeeTargetById(employeeId);
+    await logSystemActivity({ action: "attendance.auto_logged_out", target, summary: `Logged ${target.name} out automatically on ${formatDate(iso)}, ${AUTO_LOGOUT_GRACE_MINUTES / 60} hours after their shift ended` });
     await notify([employeeId], {
       type: "ATTENDANCE_AUTO_LOGGED_OUT",
       title: `You were logged out automatically on ${formatDate(iso)}`,
@@ -163,6 +166,8 @@ export async function autoCloseOpenSessions(now = new Date()): Promise<number> {
     );
     if (!done) continue;
     closed++;
+    const target = await employeeTargetById(employeeId);
+    await logSystemActivity({ action: "attendance.auto_closed", target, summary: `Closed ${target.name}'s forgotten check-out on ${formatDate(iso)}` });
     await notify([employeeId], {
       type: "ATTENDANCE_AUTO_CLOSED",
       title: `You didn't check out on ${formatDate(iso)}`,

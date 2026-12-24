@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { employeeTargetById, logActivity } from "@/lib/activity";
+import { formatDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { requireSession, route, notFound, assertCanApprove } from "@/lib/authz";
 import { decisionSchema } from "@/lib/validators";
@@ -16,5 +18,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
   await assertCanApprove(session, existing.employeeId, "attendance", existing.approverId);
   const updated = await decideRegularization(id, session.employeeId, true, note);
   await onRegularizationDecided(id, session.employeeId);
+  const target = await employeeTargetById(existing.employeeId);
+  await logActivity(session, { action: "attendance.correction_approved", target, summary: `Approved ${target.name}'s attendance correction for ${formatDate(existing.date)}` });
   return NextResponse.json(updated);
 });

@@ -69,6 +69,10 @@ export type Permission = (typeof PERMISSION_GROUPS)[number]["permissions"][numbe
 
 export const ALL_PERMISSIONS: Permission[] = PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key));
 
+const LABELS = new Map<string, string>(PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => [p.key, p.label] as const)));
+/** Display names, for the activity log. */
+export const permissionLabels = (keys: readonly string[]): string[] => keys.map((k) => LABELS.get(k) ?? k);
+
 const KNOWN = new Set<string>(ALL_PERMISSIONS);
 export const isPermission = (k: string): k is Permission => KNOWN.has(k);
 

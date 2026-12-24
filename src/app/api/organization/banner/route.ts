@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { dbUnscoped } from "@/lib/db";
 import { requireSession, requirePermission, route, notFound, badRequest } from "@/lib/authz";
 import { ensureOrganization } from "@/lib/org";
@@ -39,6 +40,7 @@ export const PUT = route(async (req) => {
   await putObject(bannerKey(session.organizationId), bytes, type);
   const bannerUrl = `/api/organization/banner?v=${Date.now()}`;
   await dbUnscoped.organization.update({ where: { id: session.organizationId }, data: { bannerUrl } });
+  await logActivity(session, { action: "organization.banner_updated", summary: "Changed the company banner" });
   return NextResponse.json({ bannerUrl });
 });
 
@@ -46,5 +48,6 @@ export const DELETE = route(async () => {
   const session = await requirePermission("org.structure");
   await deleteObject(bannerKey(session.organizationId));
   await dbUnscoped.organization.updateMany({ where: { id: session.organizationId }, data: { bannerUrl: null } });
+  await logActivity(session, { action: "organization.banner_removed", summary: "Removed the company banner" });
   return NextResponse.json({ ok: true });
 });

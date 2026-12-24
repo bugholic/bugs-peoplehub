@@ -674,6 +674,34 @@ model AttendanceEdit {
   @@index([organizationId])
 }
 
+/**
+ * Append-only activity log (src/lib/activity.ts): who did what in the organization, shown to its admins
+ * on /activity. Names are copied in and there are no relations, so entries outlive what they describe.
+ */
+model ActivityLog {
+  id             String   @id @default(cuid())
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String   @default("")
+  // Employee.id of who did it; null for jobs, the platform operator and people with no employee record yet.
+  actorId        String?
+  actorName      String
+  // "APP" | "AI_ASSISTANT" | "SYSTEM" | "PLATFORM" (src/lib/activity-catalog.ts)
+  source         String   @default("APP")
+  // "<category>.<event>", e.g. "leave.approved"
+  action         String
+  // The employee it's about when there is one, else the id of the thing changed.
+  targetId       String?
+  targetName     String?
+  summary        String
+  // [{ field, from, to }], formatted for display
+  changes        Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, actorId, createdAt])
+  @@index([organizationId, targetId, createdAt])
+}
+
 enum SubscriptionStatus {
   ACTIVE
   DEACTIVATED

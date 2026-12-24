@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { requireSession, route } from "@/lib/authz";
 import { readPunch } from "@/lib/validators";
-import { checkOut, matchOfficeAt, resolvePunchTime, serializeLog } from "@/lib/attendance";
-import { addDays, parseIsoDate, todayIso } from "@/lib/dates";
+import { checkOut, isReplayedPunch, matchOfficeAt, resolvePunchTime, serializeLog } from "@/lib/attendance";
+import { addDays, formatMinutes, parseIsoDate, todayIso } from "@/lib/dates";
 import { employeeTimeZone } from "@/lib/timezone";
 import { onRemoteSubmitted } from "@/lib/notification-events";
 
@@ -19,9 +20,17 @@ export const POST = route(async (req) => {
     where: { employeeId: session.employeeId, date: { in: [today, addDays(today, -1)] }, status: "PENDING" },
     select: { id: true },
   });
+  const replayed = await isReplayedPunch({ checkOutClientId: clientId });
   const log = await checkOut(session.employeeId, location, now, clientId);
   if (log.remoteRequest?.status === "PENDING" && !pendingBefore.some((p) => p.id === log.remoteRequest!.id)) {
     await onRemoteSubmitted(log.remoteRequest.id, session.organizationId);
+  }
+  if (!replayed) {
+    await logActivity(session, {
+      action: "attendance.checked_out",
+      target: { id: session.employeeId, name: session.name },
+      summary: `Checked out after ${formatMinutes(log.workedMinutes)} that day`,
+    });
   }
   // Tell the caller where the check-out happened so the app can show it and flag a mismatch.
   const checkOutOffice = await matchOfficeAt(location);

@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { diffFields, logActivity, logChanges } from "@/lib/activity";
+import { memberTarget } from "@/lib/activity-record";
+import { BUILT_IN_ROLE_LABEL } from "@/lib/access-roles";
 import { z } from "zod";
 import { dbUnscoped } from "@/lib/db";
 import { verifiedEmailDomains } from "@/lib/domain-join";
@@ -54,6 +57,8 @@ export const POST = route(async (req) => {
   if (!(await addMember(session.organizationId, user.id, orgRoleFromRole(body.role)))) {
     throw conflict("They're already a member of this organization", "ALREADY_MEMBER");
   }
+  const target = await memberTarget(session.organizationId, user.id);
+  await logActivity(session, { action: "members.added", target, summary: `Added ${target.name} to the organization as ${BUILT_IN_ROLE_LABEL[body.role]}` });
   return NextResponse.json({ ok: true }, { status: 201 });
 });
 
@@ -78,10 +83,17 @@ async function changeableMember(session: Session, userId: string) {
 export const PATCH = route(async (req) => {
   const session = await requireSession("ADMIN");
   const body = memberRoleSchema.parse(await readJson(req));
-  await changeableMember(session, body.userId);
+  const member = await changeableMember(session, body.userId);
   await dbUnscoped.member.updateMany({
     where: { organizationId: session.organizationId, userId: body.userId },
     data: { role: orgRoleFromRole(body.role) },
+  });
+  const target = await memberTarget(session.organizationId, body.userId);
+  await logChanges(session, {
+    action: "members.role_changed",
+    target,
+    summary: `Changed ${target.name}'s organization role to ${BUILT_IN_ROLE_LABEL[body.role]}`,
+    changes: diffFields({ role: "Organization role" }, { role: BUILT_IN_ROLE_LABEL[roleFromOrgRole(member.role)] }, { role: BUILT_IN_ROLE_LABEL[body.role] }),
   });
   return NextResponse.json({ ok: true });
 });
@@ -92,6 +104,8 @@ export const DELETE = route(async (req) => {
   const userId = new URL(req.url).searchParams.get("userId");
   if (!userId) throw badRequest("Missing user id", "MISSING_ID");
   await changeableMember(session, userId);
+  const target = await memberTarget(session.organizationId, userId);
   await removeMember(session.organizationId, userId);
+  await logActivity(session, { action: "members.removed", target, summary: `Removed ${target.name} from the organization` });
   return NextResponse.json({ ok: true });
 });

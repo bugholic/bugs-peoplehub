@@ -15,9 +15,13 @@
 3. `sessionForMember()` (`src/lib/authz.ts`): links or creates the `Employee` (`Employee.clerkUserId` holds the auth user id) and computes permissions and plan.
 4. `db` adds `organizationId` to every tenant query. Cron jobs and MCP bind it with `runAsOrganization` / `runAsSession`.
 
+## Activity log
+
+`ActivityLog` is append-only. Routes call `logActivity` / `logChanges` (`src/lib/activity.ts`) after saving, jobs `logSystemActivity`, platform routes `logPlatformActivity`; sign-ins and invitation answers come from the hooks in `src/lib/auth.ts` through `logUserActivity` (`src/lib/activity-record.ts`, separate to avoid an import cycle). Writes are best effort and never fail the request. A new mutating route must record or be listed as exempt in `activity-coverage.test.ts`. Categories and labels: `src/lib/activity-catalog.ts`.
+
 ## API routes
 
-`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, `organization/*` (profile, members, invitations, domain, banner, email), calendar, `platform/*` (overview, plans, subscriptions, organization deletion and admins: `src/lib/platform-organizations.ts`), cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
+`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, activity (read-only, organization admins), `organization/*` (profile, members, invitations, domain, banner, email), calendar, `platform/*` (overview, plans, subscriptions, organization deletion and admins: `src/lib/platform-organizations.ts`), cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
 
 ## Database
 
@@ -25,6 +29,7 @@
 
 - Tenant tables carry `organizationId`, without a foreign key to `Organization`. A new one must be added to `deleteOrganization()` (a test enforces it).
 - `Employee` has composite indexes on `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` for directory, department and reporting queries (migration `20261226030000_employee_tenant_indexes`).
+- `ActivityLog` has no foreign keys and copies names in, so entries survive deletions. Indexed on `(organizationId, createdAt, id)` and by actor and target.
 - Platform: `Organization` (also the Better Auth organization), `Plan`, `Subscription`, `SubscriptionEvent`.
 - Identity: `User`, `Session`, `Account`, `Verification`, `Member`, `Invitation`.
 - OAuth for MCP: `Jwks`, `OauthClient`, `OauthResource`, `OauthClientResource`, `OauthRefreshToken`, `OauthAccessToken`, `OauthConsent`, `OauthClientAssertion`.
