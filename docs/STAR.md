@@ -69,3 +69,10 @@
 - **Task:** Add both without leaving orphaned tenant data, touching other organizations, or letting an organization lose its last admin.
 - **Action:** Tenant tables have no foreign key to `Organization`, so deletion removes each table explicitly in one transaction, with a test that compares the list to `schema.prisma`; the operator must retype the name, checked on the server. Admin assignment promotes, adds or invites depending on the account. Extracted the shared invitation code. Tested against a local Postgres with storage and mail mocked.
 - **Result:** After a delete, all tables with `organizationId` hold 0 rows for it and the other organization's rows remain. The new tests pass; the full suite has only the 2 failures that existed before.
+
+## 2026-12-28: Phones could not register for push in production
+
+- **Situation:** the first mobile build with Firebase (1.0.9) showed "Couldn't connect this phone" under Phone notifications, right after the Firebase and FCM setup.
+- **Task:** find out whether Firebase, the app or the server was at fault, and get a real notification onto a phone.
+- **Action:** `adb logcat` showed the app failing on a 500 `ApiError`, after it already had its Expo token, which ruled out Firebase. Vercel runtime errors showed `P2021`: `public.PushDevice` did not exist. The code had been deployed without migration `20261228000000_push_devices`, because the Vercel build runs only `prisma generate && next build`. Confirmed with `prisma migrate status` that it was the only pending migration, then ran `prisma migrate deploy`.
+- **Result:** the phone registered on the next app start with no rebuild or redeploy. One test push got an `ok` ticket and an `ok` receipt from Expo and appeared on the phone.

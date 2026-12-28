@@ -9,22 +9,21 @@ import type { AndroidRelease } from "@/lib/mobile-release";
 
 const SEEN_KEY = "ph-app-prompt";
 
-/** There is only an Android app. iPadOS reports itself as a Mac, but with a touch screen. */
-const isAppleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+/** The app is an Android APK, so only an Android phone or tablet can install it. */
+const isAndroid = () => /Android/.test(navigator.userAgent);
 
 /**
- * Offers the Android app each time the web app is opened: once per tab session, like LogoSplash, so moving
+ * Offers the app on Android devices each time the web app is opened: once per tab session, like LogoSplash, so moving
  * between pages or refreshing doesn't repeat it. Stays hidden until an APK is published, so it never offers a dead link.
  */
 export function AppDownloadPrompt() {
   const [release, setRelease] = useState<AndroidRelease | null>(null);
   const [open, setOpen] = useState(false);
-  const [onAndroid, setOnAndroid] = useState(false);
 
   useEffect(() => {
     let active = true;
     try {
-      if (isAppleMobile() || sessionStorage.getItem(SEEN_KEY)) return;
+      if (!isAndroid() || sessionStorage.getItem(SEEN_KEY)) return;
     } catch {
       return; // storage blocked: it would come back on every refresh
     }
@@ -33,7 +32,6 @@ export function AppDownloadPrompt() {
         if (!active || !android) return;
         sessionStorage.setItem(SEEN_KEY, "1");
         setRelease(android);
-        setOnAndroid(/Android/.test(navigator.userAgent));
         setOpen(true);
       })
       .catch(() => {});
@@ -53,7 +51,6 @@ export function AppDownloadPrompt() {
           <DialogTitle>Get the PeoplesHub app</DialogTitle>
           <DialogDescription>
             Download the Android app for a better experience: check in from your home screen, apply for leave and approve requests on the go.
-            {!onAndroid && " Open this page on your Android phone to install it, or download the file and send it to your phone."}
           </DialogDescription>
         </DialogHeader>
         <p className="text-xs text-muted-foreground">
