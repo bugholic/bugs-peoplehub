@@ -118,8 +118,8 @@ Journal entry template:
 | D-50 | 2026-12-23 | App shell gets a frosted-glass blue backdrop: fixed sky-blue gradient in light theme and royal-blue gradient in dark theme, drawn on `body`; `--background`, `--card`, `--sidebar`, `--popover` (and secondary/muted/accent) become translucent tints and shell/card/overlay surfaces get `backdrop-filter: blur(22px)`. | Requested frosted-glass blue background for both themes while keeping the existing token-driven components; blur is applied centrally via `data-slot` selectors so shadcn primitives need no per-component edits. | `src/app/globals.css` (`:root`, `.dark`, `body`, `.dark body`, `data-slot` blur rule) |
 | D-51 | 2026-12-23 | Dark theme backdrop changed from royal blue to **navy blue** with a denser white frost (a white-alpha linear-gradient layer over the navy gradients, and lighter/whiter translucent dark tokens). Supersedes the dark half of D-50. | User asked for navy blue with higher white frosted-glass density in the dark UI. | `src/app/globals.css` (`.dark`, `.dark body`) |
 | D-52 | 2026-12-23 | Primary button/accent colour moved from indigo (hue 277) to the backdrop's blue: `--primary` and `--sidebar-primary` sky-blue in light (`oklch(0.56 0.17 235)`), brighter blue in dark (`oklch(0.62 0.16 245)`); `--ring`, `--sidebar-ring`, `--chart-1` aligned to the same hue. | User asked for the primary button colour to match the background. | `src/app/globals.css` (`:root`, `.dark`) |
-| D-53 | 2026-12-23 | Post-login loading shows a full-screen `DeskSetupScreen` (person walks in, monitor/keyboard/plant appear, screen lights up) instead of the app structure/spinner: root `loading.tsx` is the Suspense fallback for server loads and returns `null` on auth routes; the dashboard's client data-load returns the overlay variant, which covers the already-mounted shell. | User asked not to show structure while login data loads and not to show the loader on the login screen; the root fallback keeps the shell unrendered during server wait, the dashboard overlay covers it during client fetch. | `src/components/office-scene.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css` |
-| D-54 | 2026-12-23 | **No skeleton placeholders**: `Spinner` (in `src/components/ui.tsx`) is now an animated loader — dual counter-spinning rings, pulsing centre dot and three bouncing dots — still exported under the same name for every existing call site. Leave balance skeleton tiles in `(app)/leave/page.tsx` → `<Spinner />`; removed the last `Skeleton` import from `ui.tsx`. | User asked to replace all skeleton loading with animated loaders; keeping the `Spinner` export avoids touching ~26 call sites. | `src/components/ui.tsx`, `src/app/(app)/leave/page.tsx` |
+| D-53 | 2026-12-23 | _(superseded by D-64)_ Post-login loading shows a full-screen `DeskSetupScreen` (person walks in, monitor/keyboard/plant appear, screen lights up) instead of the app structure/spinner: root `loading.tsx` is the Suspense fallback for server loads and returns `null` on auth routes; the dashboard's client data-load returns the overlay variant, which covers the already-mounted shell. | User asked not to show structure while login data loads and not to show the loader on the login screen; the root fallback keeps the shell unrendered during server wait, the dashboard overlay covers it during client fetch. | `src/components/office-scene.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css` |
+| D-54 | 2026-12-23 | _(superseded by D-64)_ **No skeleton placeholders**: `Spinner` (in `src/components/ui.tsx`) is now an animated loader — dual counter-spinning rings, pulsing centre dot and three bouncing dots — still exported under the same name for every existing call site. Leave balance skeleton tiles in `(app)/leave/page.tsx` → `<Spinner />`; removed the last `Skeleton` import from `ui.tsx`. | User asked to replace all skeleton loading with animated loaders; keeping the `Spinner` export avoids touching ~26 call sites. | `src/components/ui.tsx`, `src/app/(app)/leave/page.tsx` |
 
 | D-55 | 2026-12-24 | API request helpers are memoised through an `AsyncLocalStorage` map (`src/lib/request-memo.ts`: `withRequestMemo()`, `memo()`), and `route()` wraps every handler in `withRequestMemo()`. `readIdentity`, `resolve` and timezone/org settings helpers remain wrapped in React `cache()`, which covers Server Components; outside a React render `memo()` is the actual single-call cache. | React `cache()` does not memoise inside Next 16 Route Handlers: a probe calling a cached function twice returned two calls because no React dispatcher is active. Without ALS each tenant query's `activeOrgId()` re-ran `getRequestIdentity()` (`auth.api.getSession()` + `Member` lookup), and each route re-resolved the session, multiplying DB round trips per page load. | `src/lib/request-memo.ts`, `src/lib/authz.ts` (`route`, `resolve`), `src/lib/request-auth.ts`, `src/lib/timezone.ts`, `src/lib/access-roles.ts` |
 | D-56 | 2026-12-24 | Added Employee composite indexes `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` (`prisma/migrations/20261226030000_employee_tenant_indexes`). | Directory, lookups, department presence and direct-report queries filter on these tenant-scoped columns; the only prior Employee index was `organizationId`. | `prisma/schema.prisma`, `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql` |
@@ -130,10 +130,43 @@ Journal entry template:
 | D-61 | 2026-12-28 | **Being a reporting manager grants approve rights.** Anyone with an active direct report gets `leave.approve_team`, `attendance.approve_team` and `attendance.report_team` on top of their role. Derived per request, never stored. Amends D-17: the HR queue is used only when the manager is missing, inactive or has no login. | A Member picked as reporting manager could not approve, and requests went to HR without telling anyone. Assigning the Manager role on selection was rejected: it could overwrite a custom role and would go stale when the reporting line changes. Cost: a reporting manager can no longer be denied approval by role, and one more `count` per non-admin request. | `src/lib/permissions.ts`, `src/lib/authz.ts`, `src/lib/access-roles.ts`, `src/lib/approvals.ts` |
 | D-62 | 2026-12-28 | **The logo is one unbroken ribbon forming three people arm in arm**, in one flat blue: `#0080cc` (matches `--primary`) on light, `#3da9f5` on dark. SVG is the master format. | The old symmetric mark (antennae, side figures) looked like an insect, and the user wants the mark to show togetherness, not a letter. Rejected: a lowercase "h" with a dot (read as a J), a "P" with a person in its bowl (too plain) a three-colour circle of people (looked like Slack) and a violet-to-blue gradient (user wants monochrome). | `public/brand/*.svg`, `src/components/nav-sidebar.tsx` (`Logo`) |
 | D-63 | 2026-12-28 | **The opening animation is server-rendered CSS in the root layout, shown once per tab session.** An inline script sets `data-splash` on `<html>` before first paint, using `sessionStorage`. | A client component would start only after hydration, flashing the page first. Playing on every load would add about 2.4 s to each refresh. Cost: the page is covered for that time on first open even if it is ready sooner, and the ribbon path is duplicated from `mark-light.svg`. The desk loader (D-53) still shows if data takes longer. | `src/components/logo-splash.tsx`, `src/components/inline-script.tsx`, `src/app/layout.tsx`, `src/app/globals.css` |
+| D-64 | 2026-12-28 | **Every loader in the web app is the PeopleHub logo**, drawing and undrawing on a loop. The opening splash, `Spinner`, the full-screen loader and loading toasts share `AnimatedLogoMark`. Supersedes D-53 (desk loader visual; where it shows is unchanged) and D-54 (ring/dot spinner). | User found too many kinds of animation. The sign-in street and check-in desk are illustrations, not loaders, and stay animated by the user's choice. | `src/components/logo-loader.tsx`, `src/components/ui.tsx`, `src/app/loading.tsx`, `src/app/globals.css` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-28: One loading animation, the PeopleHub logo
+
+**What changed (before → after)**
+
+- `Spinner` (`src/components/ui.tsx`): two counter-spinning rings, a pulsing dot and three bouncing dots → the logo drawing itself on a loop. Same export, so call sites are unchanged.
+- Root `loading.tsx` and the dashboard's first load: `DeskSetupScreen` (removed, with its `setup-*` CSS) → `LogoLoadingScreen`.
+- Loading toast icon (`src/components/ui/sonner.tsx`): spinning `Loader2Icon` → the same logo.
+- The ribbon and head geometry moved from `logo-splash.tsx` to `AnimatedLogoMark` in the new `logo-loader.tsx`. With reduced motion, loaders show the finished mark, still.
+
+**Decisions:** D-64 (new; supersedes D-53, D-54)
+
+**Key files:** `src/components/logo-loader.tsx`, `src/components/logo-splash.tsx`, `src/components/office-scene.tsx`, `src/components/ui.tsx`, `src/components/ui/sonner.tsx`, `src/app/loading.tsx`, `src/app/(app)/dashboard/page.tsx`, `src/app/globals.css`
+
+**Verified:** tsc clean, eslint 0 errors on the changed files. `Spinner` and `LogoLoadingScreen` rendered with the compiled CSS in headless Chrome at ten points of the loop, light and dark, plus reduced motion. Not checked on signed-in pages.
+
+**Follow-ups:** the mobile app still has its own `Spinner` and `DeskSetupScreen`.
+
+### 2026-12-28: Mobile attendance log uses the web's table layout
+
+**Changed**
+- Mobile `MyAttendance` drew compact `DayRow`s and icon `StatTile`s; F4 had matched only the order and the end date → `LogTable` shows the web's six columns in a horizontal `ScrollView`, and `Stat` copies the web's dot tiles (user request). No web or API change.
+
+**Decisions:** recorded in mobile `docs/DECISIONS.md`
+
+**Key files:** mobile `src/app/(app)/(tabs)/attendance.tsx`
+
+**Commits:** not committed yet
+
+**Verified:** VERIFY_PLACEHOLDER
+
+**Follow-ups:** none
 
 ### 2026-12-28: Logo redesign and opening animation
 
@@ -558,9 +591,55 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_66 commits, last `1965676` on 2026-12-28._
+_67 commits, last `5dc88d9` on 2026-12-28._
 
 ### 2026-12-28
+
+- **`5dc88d9`** updated logo, fixed user routes added notification routes _(bugholic, 20:56)_
+  <details><summary>40 files</summary>
+
+  - modified: `docs/ARCHITECTURE.md`
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/STAR.md`
+  - modified: `docs/TODO.md`
+  - modified: `openapi/peoplehub.yaml`
+  - added: `prisma/migrations/20261228000000_push_devices/migration.sql`
+  - modified: `prisma/schema.prisma`
+  - modified: `public/brand/dark-people-hub-logo.png`
+  - added: `public/brand/dark-people-hub-logo.svg`
+  - modified: `public/brand/icon-dark.png`
+  - modified: `public/brand/icon-light.png`
+  - modified: `public/brand/light-people-hub-logo.png`
+  - added: `public/brand/light-people-hub-logo.svg`
+  - modified: `public/brand/mark-dark.png`
+  - added: `public/brand/mark-dark.svg`
+  - modified: `public/brand/mark-light.png`
+  - added: `public/brand/mark-light.svg`
+  - modified: `public/brand/only_logo-dark.png`
+  - modified: `public/brand/only_logo-light.png`
+  - added: `src/app/api/me/push-devices/route.ts`
+  - added: `src/app/api/mobile/version/route.ts`
+  - modified: `src/app/apple-icon.png`
+  - modified: `src/app/favicon.ico`
+  - modified: `src/app/globals.css`
+  - modified: `src/app/layout.tsx`
+  - added: `src/components/inline-script.tsx`
+  - added: `src/components/logo-splash.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+  - modified: `src/lib/__tests__/activity-coverage.test.ts`
+  - added: `src/lib/__tests__/mobile-release.test.ts`
+  - modified: `src/lib/__tests__/notifications.test.ts`
+  - added: `src/lib/__tests__/push.test.ts`
+  - added: `src/lib/mobile-release.ts`
+  - modified: `src/lib/notifications.ts`
+  - modified: `src/lib/platform-organizations.ts`
+  - added: `src/lib/push.ts`
+  - modified: `src/lib/request-auth.ts`
+  - modified: `src/lib/validators.ts`
+
+  </details>
 
 - **`1965676`** fixed roles bug _(bugholic, 19:02)_
   > The manager role was needed to assign manully fixed.

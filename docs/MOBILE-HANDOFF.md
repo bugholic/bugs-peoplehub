@@ -439,3 +439,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-28 | Regularization fix | M5: default the regularization list to the team scope for approvers. Mobile not changed |
 | 2026-12-21 | X10 | MCP employee self-service tools (check in/out, apply/withdraw leave) wrap existing endpoints; no API or mobile change |
 | 2026-12-28 | F4 | M4 push notifications and in-app updates; M5 team scope default for approvers; attendance log ends at today and Upcoming events is grouped by day, as on the web. Mobile updated in the same change |
+| 2026-12-28 | Attendance log layout | No API change. The mobile monthly log now uses the web's six-column table and dot stat tiles |

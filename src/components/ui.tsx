@@ -8,6 +8,7 @@
 
 import type { ComponentProps, ReactNode } from "react";
 import { CircleAlert, CircleCheck, Inbox } from "lucide-react";
+import { AnimatedLogoMark } from "@/components/logo-loader";
 import { cn } from "@/lib/utils";
 import { Button as UiButton } from "@/components/ui/button";
 import { Card as UiCard } from "@/components/ui/card";
@@ -223,16 +224,7 @@ export function EmptyState({ children, hint, align = "center" }: { children: Rea
 export function Spinner({ className }: { className?: string }) {
   return (
     <div role="status" aria-busy="true" aria-label="Loading" className={cn("flex flex-col items-center justify-center gap-3 py-10", className)}>
-      <div aria-hidden className="relative flex size-14 items-center justify-center">
-        <span className="absolute inset-0 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
-        <span className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-b-sky-400 [animation-direction:reverse] [animation-duration:2.2s]" />
-        <span className="size-2.5 animate-pulse rounded-full bg-primary" />
-      </div>
-      <div aria-hidden className="flex items-center gap-1.5">
-        <span className="size-1.5 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.3s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.15s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-primary/70" />
-      </div>
+      <AnimatedLogoMark loop className="h-12" />
       <span className="text-xs font-medium text-muted-foreground">Loading…</span>
     </div>
   );

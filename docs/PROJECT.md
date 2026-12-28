@@ -33,6 +33,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-28: Every loader in the web app is now the PeopleHub logo drawing itself (`src/components/logo-loader.tsx`), replacing the ring/dot spinner and the "Setting up your desk" screen.
 - 2026-12-28: Opening animation: the logo draws itself when the app is opened, once per browser tab session (`src/components/logo-splash.tsx`); skipped with reduced motion.
 - 2026-12-28: New logo: one unbroken ribbon forming three people arm in arm, in one flat blue, replacing the mark with antennae. SVG masters in `public/brand/` (`mark-*.svg`, `*-people-hub-logo.svg`); all PNGs, `favicon.ico` and `apple-icon.png` redrawn.
 - 2026-12-28: Anyone selected as a reporting manager can approve their direct reports' leave and attendance corrections and see the team report, whatever their role.

@@ -15,7 +15,8 @@ import { CalendarCard, useCalendarFeed } from "./calendar-card";
 import { PoliciesCard, type Policy } from "./policies-card";
 import { MobileHome } from "./mobile-home";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { DeskScene, DeskSetupScreen } from "@/components/office-scene";
+import { LogoLoadingScreen } from "@/components/logo-loader";
+import { DeskScene } from "@/components/office-scene";
 
 type MeShift = { name: string; startTime: string; endTime: string; minutes: number; endsAt: string };
 type Me = {
@@ -226,7 +227,7 @@ export default function DashboardPage() {
     }
   }
 
-  if (loading) return <DeskSetupScreen overlay />;
+  if (loading) return <LogoLoadingScreen overlay />;
 
   const has = (m: string) => me?.session.plan.modules.includes(m) ?? false;
   const canExportAttendance = has("attendance") && !!me?.session.permissions.some((p) => p === "attendance.report_all" || p === "attendance.report_team");
