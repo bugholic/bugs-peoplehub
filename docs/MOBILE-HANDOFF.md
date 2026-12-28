@@ -124,9 +124,11 @@ Nothing to build on mobile; sender setup stays on the web. New permission key `o
 
 ## M5. Approvals routing ⬜ (T12)
 
-- Requests are assigned to the first person up the applicant's reporting line who is active, has a login, and has approve rights; if nobody, to the HR queue (`approver: null`). Requests move when the manager changes or is deactivated, and escalate one level after `APPROVAL_ESCALATION_DAYS` (default 3) without a decision.
+- Requests are assigned to the applicant's reporting manager when they're active and have a login, whatever their role; otherwise to the HR queue (`approver: null`). Requests move when the manager changes or is deactivated, and go to HR after `APPROVAL_ESCALATION_DAYS` (default 3) without a decision.
+- Anyone with an active direct report gets the team approval and report keys in `session.permissions` (2026-12-28), so gating on permissions (M0) is enough.
 - `GET /api/leave/requests?scope=team` and `GET /api/attendance/regularizations?scope=team` now include requests **assigned to you** (escalated from below), not only direct reports'. No client change needed beyond not filtering by `reportingManagerId` on the device.
 - Approve/reject is allowed for the assigned approver even if they aren't the direct manager.
+- To do (web 2026-12-28): `(tabs)/attendance.tsx` starts `regChoice` at `'mine'`, so the notification link shows an approver their own empty list. Default approvers to `'team'`.
 
 ## M6. Shifts on attendance ⬜ (T13)
 
@@ -430,4 +432,5 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-21 | X8 | M17 offline-first mobile (SQLite cache + outbox + background sync); `Idempotency-Key` on all writes |
 | 2026-12-21 | X12 | No mobile change. Manager / Member permissions are now configurable per organization (web `/roles`), so `session.role` says even less about what someone may do: gate UI on `session.permissions` (M0), never on `role === "MANAGER"` |
 | 2026-12-21 | X9 | M18 company year cycle: leave/holiday `year` = cycle year; `/api/me` `yearCycle`; balances/holidays default to the current cycle; `CYCLE_CHANGE` adjustment kind. Mobile updated (default year from server, holidays screen labels) |
+| 2026-12-28 | Regularization fix | M5: default the regularization list to the team scope for approvers. Mobile not changed |
 | 2026-12-21 | X10 | MCP employee self-service tools (check in/out, apply/withdraw leave) wrap existing endpoints; no API or mobile change |

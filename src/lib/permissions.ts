@@ -168,15 +168,25 @@ export function defaultPermissions(orgRole: "ADMIN" | "MANAGER" | "EMPLOYEE", ov
 }
 
 /**
+ * What anyone with active direct reports holds on top of their role, so picking someone as a
+ * reporting manager is enough for them to approve and report on their team. Derived from
+ * `Employee.reportingManagerId`, never stored: it goes away with their last active report.
+ */
+export const REPORTING_MANAGER_PERMISSIONS: readonly Permission[] = ["leave.approve_team", "attendance.approve_team", "attendance.report_team"];
+
+/**
  * Effective permissions for a member: organization admins always hold everything (so an org
  * can never lock itself out); otherwise a custom access role's list, else their built-in
- * role's default (the organization's override, if any).
+ * role's default (the organization's override, if any). `hasReports` adds the
+ * REPORTING_MANAGER_PERMISSIONS, whichever role they have.
  */
 export function effectivePermissions(
   orgRole: "ADMIN" | "MANAGER" | "EMPLOYEE",
   accessRolePermissions: readonly string[] | null | undefined,
   overrides: RoleDefaults = {},
+  hasReports = false,
 ): Permission[] {
   if (orgRole === "ADMIN") return ALL_PERMISSIONS;
-  return accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(orgRole, overrides);
+  const own = accessRolePermissions ? sanitizePermissions(accessRolePermissions) : defaultPermissions(orgRole, overrides);
+  return hasReports ? [...new Set([...own, ...REPORTING_MANAGER_PERMISSIONS])] : own;
 }

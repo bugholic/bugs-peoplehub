@@ -33,6 +33,8 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-28: Anyone selected as a reporting manager can approve their direct reports' leave and attendance corrections and see the team report, whatever their role.
+- 2026-12-28: Attendance → Regularizations opens on "My team" for approvers.
 - 2026-12-28: The sidebar always shows the organization name; it is a dropdown only for users who belong to two or more organizations.
 - 2026-12-24: Activity log at `/activity` (`GET /api/activity`) for organization admins: who did what, with before and after values (apply migration `20261227000000_activity_log`).
 - 2026-12-24: Employee detail cards stack until `xl`; the policy upload button lost its plus icon; the attendance month table ends at today (no upcoming days); flexible shifts show as `Flexible · start–end`.

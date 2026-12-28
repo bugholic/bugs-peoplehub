@@ -51,12 +51,13 @@ export async function sessionForMember(
       : null;
   const role = roleFromOrgRole(orgRole);
   // Built-in role defaults are only read when they apply: not for admins, nor for anyone with a custom role.
-  const [plan, roleDefaults] = await Promise.all([
+  const [plan, roleDefaults, reports] = await Promise.all([
     getPlanAccess(orgId),
     role !== "ADMIN" && !accessRole ? organizationRoleDefaults(orgId) : undefined,
+    role !== "ADMIN" ? db.employee.count({ where: { reportingManagerId: employee.id, status: "ACTIVE" } }) : 0,
   ]);
   // Organization admins can't be narrowed by a custom role, so an org can never lock itself out.
-  const permissions = effectivePermissions(role, accessRole?.permissions, roleDefaults);
+  const permissions = effectivePermissions(role, accessRole?.permissions, roleDefaults, reports > 0);
 
   return {
     userId,

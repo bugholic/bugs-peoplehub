@@ -6,28 +6,18 @@ vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizat
 import { deleteUsers, seedMembers } from "./seed-org";
 import { db, dbUnscoped } from "../db";
 import { applyLeave } from "../leave";
-import { canApproveFor, escalateStaleApprovals, onEmployeeChanged, resolveApprover } from "../approvals";
-import { assertCanApprove } from "../authz";
+import { canDecide, escalateStaleApprovals, onEmployeeChanged, resolveApprover } from "../approvals";
+import { assertCanApprove, sessionForMember } from "../authz";
 import { defaultPermissions } from "../permissions";
 import type { Session } from "../session";
 import { ALL_MODULES } from "../plans";
 import { parseIsoDate, todayIso } from "../dates";
 
-describe("canApproveFor", () => {
-  const c = { id: "e", status: "ACTIVE" as const, clerkUserId: "u", reportingManagerId: null, accessRole: null };
-  it("needs an active, signed-up person with approve rights", () => {
-    expect(canApproveFor(c, "leave", new Map([["u", "MANAGER"]]))).toBe(true);
-    expect(canApproveFor(c, "leave", new Map([["u", "EMPLOYEE"]]))).toBe(false);
-    expect(canApproveFor({ ...c, status: "INACTIVE" }, "leave", new Map([["u", "MANAGER"]]))).toBe(false);
-    expect(canApproveFor({ ...c, clerkUserId: null }, "leave", new Map([["u", "MANAGER"]]))).toBe(false);
-  });
-  it("honours a custom role", () => {
-    const withRole = { ...c, accessRole: { permissions: ["attendance.approve_team"] } };
-    expect(canApproveFor(withRole, "attendance", new Map([["u", "EMPLOYEE"]]))).toBe(true);
-    expect(canApproveFor(withRole, "leave", new Map([["u", "EMPLOYEE"]]))).toBe(false);
-  });
-  it("trusts the reporting line when organization roles are unknown", () => {
-    expect(canApproveFor(c, "leave", new Map())).toBe(true);
+describe("canDecide", () => {
+  it("needs an active, signed-up person, whatever their role", () => {
+    expect(canDecide({ status: "ACTIVE", clerkUserId: "u" })).toBe(true);
+    expect(canDecide({ status: "INACTIVE", clerkUserId: "u" })).toBe(false);
+    expect(canDecide({ status: "ACTIVE", clerkUserId: null })).toBe(false);
   });
 });
 
@@ -107,15 +97,33 @@ describe.skipIf(!process.env.DATABASE_URL)("approver routing (T12, against the D
     (await db.notification.findMany({ where: { recipientId: id, type: "APPROVAL_ASSIGNED" } })).map((n) => n.title);
 
   it("routes to the direct manager when they can approve", async () => {
-    expect(await resolveApprover(emp, "leave")).toBe(mgr);
+    expect(await resolveApprover(emp)).toBe(mgr);
   });
 
-  it("sends to HR (null), not a skip-level manager, when the direct manager can't approve", async () => {
-    expect(await resolveApprover(x, "leave")).toBeNull();
+  it("routes to a reporting manager who only has the Member role", async () => {
+    expect(await resolveApprover(x)).toBe(lead);
+  });
+
+  it("sends to HR (null), not a skip-level manager, when the direct manager hasn't signed up", async () => {
+    await db.employee.update({ where: { id: lead }, data: { clerkUserId: null } });
+    expect(await resolveApprover(x)).toBeNull();
+    await db.employee.update({ where: { id: lead }, data: { clerkUserId: "a_lead" } });
+  });
+
+  it("gives a Member team permissions only while they have an active report", async () => {
+    const permissionsOf = async (userId: string) => (await sessionForMember(userId, ORG, "member"))!.permissions;
+    expect(await permissionsOf("a_x")).toEqual([]);
+    const s = (await sessionForMember("a_lead", ORG, "member"))!;
+    expect(s.permissions).toEqual(["leave.approve_team", "attendance.approve_team", "attendance.report_team"]);
+    await expect(assertCanApprove(s, x, "attendance")).resolves.toBeUndefined();
+    await expect(assertCanApprove(s, emp, "attendance")).rejects.toMatchObject({ status: 403 }); // not their report
+    await db.employee.update({ where: { id: x }, data: { status: "INACTIVE" } });
+    expect(await permissionsOf("a_lead")).toEqual([]);
+    await db.employee.update({ where: { id: x }, data: { status: "ACTIVE" } });
   });
 
   it("sends the top of the chain to the HR queue (null)", async () => {
-    expect(await resolveApprover(ceo, "leave")).toBeNull();
+    expect(await resolveApprover(ceo)).toBeNull();
   });
 
   it("applyLeave stores the resolved approver", async () => {

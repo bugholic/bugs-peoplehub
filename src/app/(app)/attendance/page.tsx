@@ -91,7 +91,7 @@ function AttendancePageContent() {
       <Tabs tabs={visibleTabs} value={tab} onChange={setTab} />
 
       {tab === "My attendance" && <MyAttendanceTab />}
-      {tab === "Regularizations" && <RegularizationsTab isApprover={isApprover} />}
+      {tab === "Regularizations" && <RegularizationsTab key={String(isApprover)} isApprover={isApprover} />}
       {tab === "Remote work" && <RemoteWorkTab isHr={isHr} myId={me?.employeeId} />}
       {tab === "Team report" && canReport && <TeamReportTab />}
       {tab === "Office locations" && canLocations && <OfficeLocationsTab />}
@@ -361,7 +361,9 @@ function ShiftFlags({ day }: { day: Pick<Day, "lateMinutes" | "earlyExitMinutes"
 }
 
 function RegularizationsTab({ isApprover }: { isApprover: boolean }) {
-  const [scope, setScope] = useState<"mine" | "team">("mine");
+  // Approvers start on their team's requests: that's where the notification link sends them. The
+  // parent keys this on isApprover, so it re-initialises once /api/me has loaded the permissions.
+  const [scope, setScope] = useState<"mine" | "team">(isApprover ? "team" : "mine");
   const [items, setItems] = useState<Regularization[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);

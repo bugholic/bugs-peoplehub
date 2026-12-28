@@ -597,7 +597,7 @@ export async function requestRegularization(employeeId: string, input: Regulariz
       checkIn: inAt,
       checkOut: outAt,
       reason: input.reason,
-      approverId: await resolveApprover(employeeId, "attendance"),
+      approverId: await resolveApprover(employeeId),
     },
   });
 }

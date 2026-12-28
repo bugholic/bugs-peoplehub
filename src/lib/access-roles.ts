@@ -36,7 +36,7 @@ export const BUILT_IN_ROLE_LABEL: Record<Role, string> = { ADMIN: "Org admin", M
 const BUILT_IN_ROLE_DESCRIPTION: Record<Role, string> = {
   ADMIN: "Organization owners. Always have every permission and are the only ones who manage roles.",
   MANAGER: "Default access for people with the Manager org role and no custom role.",
-  EMPLOYEE: "Default access for everyone else (the Member org role) with no custom role.",
+  EMPLOYEE: "Default access for everyone else (the Member org role) with no custom role. Reporting managers can always approve and report on their direct reports.",
 };
 
 /**
@@ -93,12 +93,17 @@ export async function employeesWithPermission(organizationId: string, permission
   const [employees, roles, defaults] = await Promise.all([
     db.employee.findMany({
       where: { status: "ACTIVE", clerkUserId: { not: null } },
-      select: { id: true, clerkUserId: true, accessRole: { select: { permissions: true } } },
+      select: {
+        id: true,
+        clerkUserId: true,
+        accessRole: { select: { permissions: true } },
+        _count: { select: { reportees: { where: { status: "ACTIVE" } } } },
+      },
     }),
     orgRolesByUser(organizationId),
     organizationRoleDefaults(organizationId),
   ]);
   return employees
-    .filter((e) => effectivePermissions(roles.get(e.clerkUserId!) ?? "EMPLOYEE", e.accessRole?.permissions, defaults).includes(permission))
+    .filter((e) => effectivePermissions(roles.get(e.clerkUserId!) ?? "EMPLOYEE", e.accessRole?.permissions, defaults, e._count.reportees > 0).includes(permission))
     .map((e) => e.id);
 }

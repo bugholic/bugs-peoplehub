@@ -1,18 +1,17 @@
 import { employeeTargetById, logSystemActivity } from "./activity";
 import { currentOrganizationId, db } from "./db";
-import { orgRolesByUser, employeesWithPermission, organizationRoleDefaults } from "./access-roles";
-import { effectivePermissions, type RoleDefaults } from "./permissions";
+import { employeesWithPermission } from "./access-roles";
 import { notify } from "./notifications";
 import { formatDate } from "./dates";
-import type { Role } from "./session";
 
 /**
  * Who decides a request (docs/TODO.md T12).
  *
  * A request's `approverId` is the person it's waiting on; null means the HR queue
  * (everyone holding `<module>.approve_all`). It's resolved from the *current* reporting
- * line: the applicant's direct (L1) manager when they're active, signed up and hold
- * approve rights for the module, else the HR queue. Requests never go to a skip-level
+ * line: the applicant's direct (L1) manager when they're active and signed up, else the HR
+ * queue. Being the reporting manager is what grants approve rights (REPORTING_MANAGER_PERMISSIONS
+ * in src/lib/permissions.ts), so their role isn't checked here. Requests never go to a skip-level
  * manager: visibility is one level only (src/lib/visibility.ts), so E1 never sees the
  * requests of E3 who reports to E2. It's re-resolved when the reporting line changes or
  * the approver is deactivated, and moved to HR when a request sits undecided too long.
@@ -20,62 +19,20 @@ import type { Role } from "./session";
 
 export type ApprovalModule = "leave" | "attendance";
 
-type Candidate = {
-  id: string;
-  status: "ACTIVE" | "INACTIVE";
-  clerkUserId: string | null;
-  reportingManagerId: string | null;
-  accessRole: { permissions: string[] } | null;
-};
-
-const candidateSelect = {
-  id: true,
-  status: true,
-  clerkUserId: true,
-  reportingManagerId: true,
-  accessRole: { select: { permissions: true } },
-} as const;
+/** Can this person act on requests from their direct reports? They must be active and have a login. */
+export const canDecide = (m: { status: "ACTIVE" | "INACTIVE"; clerkUserId: string | null }) => m.status === "ACTIVE" && !!m.clerkUserId;
 
 /**
- * Can this person decide `module` requests for someone in their reporting line?
- * With no organization roles available, trusts the reporting line rather than
- * dumping every request on HR.
+ * Approver for a new request from `applicantId`: their direct manager, else null (HR queue).
+ * Deliberately one level only: no walking up the reporting line.
  */
-export function canApproveFor(c: Candidate, module: ApprovalModule, roles: ReadonlyMap<string, Role>, defaults: RoleDefaults = {}): boolean {
-  if (c.status !== "ACTIVE" || !c.clerkUserId) return false;
-  if (roles.size === 0) return true;
-  const perms = effectivePermissions(roles.get(c.clerkUserId) ?? "EMPLOYEE", c.accessRole?.permissions, defaults);
-  return perms.includes(`${module}.approve_team`) || perms.includes(`${module}.approve_all`);
-}
-
-type RoleContext = { roles: Map<string, Role>; defaults: RoleDefaults };
-
-/** Memoised organization roles and built-in role defaults for the current organization (one lookup per operation). */
-function roleLookup() {
-  let ctx: Promise<RoleContext> | null = null;
-  return async () =>
-    (ctx ??= currentOrganizationId().then(async (id) => {
-      const [roles, defaults] = await Promise.all([orgRolesByUser(id), organizationRoleDefaults(id)]);
-      return { roles, defaults };
-    }));
-}
-
-/**
- * The applicant's direct manager when they can decide `module` requests, else null (HR
- * queue). Deliberately one level only: no walking up the reporting line.
- */
-async function directApprover(managerId: string | null, applicantId: string, module: ApprovalModule, lookup: () => Promise<RoleContext>) {
-  if (!managerId || managerId === applicantId) return null;
-  const c = await db.employee.findUnique({ where: { id: managerId }, select: candidateSelect });
-  if (!c) return null;
-  const { roles, defaults } = await lookup();
-  return canApproveFor(c, module, roles, defaults) ? c.id : null;
-}
-
-/** Approver for a new request from `applicantId`. */
-export async function resolveApprover(applicantId: string, module: ApprovalModule, roles = roleLookup()): Promise<string | null> {
-  const applicant = await db.employee.findUnique({ where: { id: applicantId }, select: { reportingManagerId: true } });
-  return directApprover(applicant?.reportingManagerId ?? null, applicantId, module, roles);
+export async function resolveApprover(applicantId: string): Promise<string | null> {
+  const applicant = await db.employee.findUnique({
+    where: { id: applicantId },
+    select: { reportingManager: { select: { id: true, status: true, clerkUserId: true } } },
+  });
+  const manager = applicant?.reportingManager;
+  return manager && manager.id !== applicantId && canDecide(manager) ? manager.id : null;
 }
 
 // ---------- Moving pending requests ----------
@@ -138,7 +95,6 @@ const pendingInclude = { employee: { select: { firstName: true, lastName: true }
  */
 export async function reassignPendingApprovals(applicantIds: readonly string[], why: string, now = new Date()): Promise<number> {
   if (applicantIds.length === 0) return 0;
-  const roles = roleLookup();
   const where = { employeeId: { in: [...applicantIds] }, status: "PENDING" as const };
   const [leave, regs] = await Promise.all([
     db.leaveRequest.findMany({ where, include: { ...pendingInclude, leaveType: { select: { name: true } } } }),
@@ -146,21 +102,20 @@ export async function reassignPendingApprovals(applicantIds: readonly string[], 
   ]);
 
   const approverOf = new Map<string, Promise<string | null>>();
-  const resolveFor = (applicant: string, module: ApprovalModule) => {
-    const key = `${applicant}:${module}`;
-    if (!approverOf.has(key)) approverOf.set(key, resolveApprover(applicant, module, roles));
-    return approverOf.get(key)!;
+  const resolveFor = (applicant: string) => {
+    if (!approverOf.has(applicant)) approverOf.set(applicant, resolveApprover(applicant));
+    return approverOf.get(applicant)!;
   };
 
   const moves: Moved[] = [];
   for (const r of leave) {
-    const to = await resolveFor(r.employeeId, "leave");
+    const to = await resolveFor(r.employeeId);
     if (to === r.approverId) continue;
     await db.leaveRequest.update({ where: { id: r.id }, data: { approverId: to, approverAssignedAt: now } });
     moves.push({ kind: "leave", requestId: r.id, applicant: r.employeeId, to, summary: leaveSummary(r), group: r.groupId });
   }
   for (const r of regs) {
-    const to = await resolveFor(r.employeeId, "attendance");
+    const to = await resolveFor(r.employeeId);
     if (to === r.approverId) continue;
     await db.regularizationRequest.update({ where: { id: r.id }, data: { approverId: to, approverAssignedAt: now } });
     moves.push({

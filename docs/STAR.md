@@ -1,5 +1,12 @@
 # Work log (STAR)
 
+## 2026-12-28: Correction requests that never reached the reporting manager
+
+- **Situation:** An attendance correction was approved by an admin, and the reporting manager had never seen it. Selecting a reporting manager and giving them approval rights were separate settings, and a missing right sent requests to HR with no warning.
+- **Task:** Make the selected reporting manager enough for approvals, without overwriting custom roles, exposing requests to skip-level managers or touching the production database.
+- **Action:** Traced submit, routing, list and notification code. Derived the team permissions from active direct reports inside `effectivePermissions()` instead of storing a role, and reduced `resolveApprover()` to "active and has a login". Also made the Regularizations tab open on the team list for approvers. Compared failing tests with an unmodified copy of the commit.
+- **Result:** Tests on a throwaway Postgres confirm a Member with a report receives and can decide the request, and loses the rights with their last active report. 353 tests pass; the 4 failures also occur without the change. The original request's exact routing was not confirmed, and the change is not deployed.
+
 ## 2026-12-24: Activity log for organization admins
 
 - **Situation:** Nothing recorded who changed an employee, role, balance or setting, so an admin could not answer "who did this?". Changes arrive through API routes, scheduled jobs, AI assistants (MCP), the platform console and Better Auth's own endpoints.

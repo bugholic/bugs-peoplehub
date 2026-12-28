@@ -297,7 +297,7 @@ export async function applyLeave(employeeId: string, input: ApplyInput) {
       dayPart: input.dayPart,
       days,
       reason: input.reason,
-      approverId: await resolveApprover(employeeId, "leave"),
+      approverId: await resolveApprover(employeeId),
     },
   });
 }
@@ -369,7 +369,7 @@ export async function applyCombinedLeave(employeeId: string, input: CombinedAppl
   }
 
   const groupId = randomUUID();
-  const approverId = await resolveApprover(employeeId, "leave");
+  const approverId = await resolveApprover(employeeId);
   return db.$transaction(
     segments.map((seg) =>
       db.leaveRequest.create({

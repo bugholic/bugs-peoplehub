@@ -37,6 +37,14 @@ describe("built-in role defaults (Organization.roleDefaults)", () => {
   it("ADMIN can't be narrowed, even by a stored ADMIN key", () => {
     expect(parseRoleDefaults({ ADMIN: [] })).toEqual({});
     expect(effectivePermissions("ADMIN", null, { MANAGER: [] })).toEqual(ALL_PERMISSIONS);
+    expect(effectivePermissions("ADMIN", null, {}, true)).toEqual(ALL_PERMISSIONS);
+  });
+  it("adds team permissions to anyone with direct reports, without duplicates", () => {
+    const team = ["leave.approve_team", "attendance.approve_team", "attendance.report_team"];
+    expect(effectivePermissions("EMPLOYEE", null, {}, true)).toEqual(team);
+    expect(effectivePermissions("MANAGER", null, {}, true)).toEqual(team);
+    expect(effectivePermissions("EMPLOYEE", ["org.mcp"], {}, true)).toEqual(["org.mcp", ...team]);
+    expect(effectivePermissions("EMPLOYEE", ["org.mcp"], {}, false)).toEqual(["org.mcp"]);
   });
 
   it("a custom access role still wins over the built-in default", () => {
