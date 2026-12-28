@@ -6,7 +6,7 @@
 - PostgreSQL through Prisma 7 (`src/lib/prisma.ts` raw client, `src/lib/db.ts` tenant-scoped client).
 - Better Auth (`src/lib/auth.ts`), mounted at `/api/auth/[...all]`.
 - Sibling Expo app (`../mobile`), still signing in with Clerk.
-- External: Supabase (Postgres, object storage), Google (sign-in, Calendar), SMTP or Resend, Vercel cron, GitHub Actions.
+- External: Supabase (Postgres, object storage), Google (sign-in, Calendar), SMTP or Resend, Expo push (FCM), GitHub Releases (Android APK), Vercel cron, GitHub Actions.
 
 ## Request flow
 
@@ -19,9 +19,14 @@
 
 `ActivityLog` is append-only. Routes call `logActivity` / `logChanges` (`src/lib/activity.ts`) after saving, jobs `logSystemActivity`, platform routes `logPlatformActivity`; sign-ins and invitation answers come from the hooks in `src/lib/auth.ts` through `logUserActivity` (`src/lib/activity-record.ts`, separate to avoid an import cycle). Writes are best effort and never fail the request. A new mutating route must record or be listed as exempt in `activity-coverage.test.ts`. Categories and labels: `src/lib/activity-catalog.ts`.
 
+## Push notifications and app updates
+
+- `notify()` creates the in-app notification, emails it and calls `pushNotifications()` (`src/lib/push.ts`), which posts to Expo's push service after the response. `PushDevice` holds one row per Expo token, tied to the Better Auth `Session` (cascade), so signing out ends the pushes. Dead tokens are removed from tickets at once, and from receipts before the phone's next push.
+- `GET /api/mobile/version` (public, `src/lib/mobile-release.ts`) returns the `version.json` published with the APK on GitHub, plus `minVersionCode`.
+
 ## API routes
 
-`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, activity (read-only, organization admins), `organization/*` (profile, members, invitations, domain, banner, email), calendar, `platform/*` (overview, plans, subscriptions, organization deletion and admins: `src/lib/platform-organizations.ts`), cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
+`openapi/peoplehub.yaml` is the contract. Areas: employees, leave, attendance, holidays, departments, designations, locations, shifts, roles, notifications, policies, activity (read-only, organization admins), `organization/*` (profile, members, invitations, domain, banner, email), calendar, `me/push-devices`, `mobile/version` (public), `platform/*` (overview, plans, subscriptions, organization deletion and admins: `src/lib/platform-organizations.ts`), cron, `mcp`, `auth/*` (Better Auth). OAuth discovery is under `/.well-known`.
 
 ## Database
 
@@ -29,6 +34,7 @@
 
 - Tenant tables carry `organizationId`, without a foreign key to `Organization`. A new one must be added to `deleteOrganization()` (a test enforces it).
 - `Employee` has composite indexes on `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` for directory, department and reporting queries (migration `20261226030000_employee_tenant_indexes`).
+- `PushDevice`: unique `token`, foreign keys to `Employee` and `Session`, both cascading.
 - `ActivityLog` has no foreign keys and copies names in, so entries survive deletions. Indexed on `(organizationId, createdAt, id)` and by actor and target.
 - Platform: `Organization` (also the Better Auth organization), `Plan`, `Subscription`, `SubscriptionEvent`.
 - Identity: `User`, `Session`, `Account`, `Verification`, `Member`, `Invitation`.

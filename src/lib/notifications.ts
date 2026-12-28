@@ -6,6 +6,7 @@ import { currentSender, recordEmailOutcome } from "./email/settings";
 import { notificationEmail } from "./email/templates";
 import type { NotificationType } from "./notification-catalog";
 import { NOTIFICATION_TYPES } from "./notification-catalog";
+import { pushNotifications } from "./push";
 
 export { NOTIFICATION_TYPES };
 export type { NotificationType };
@@ -15,7 +16,7 @@ export type { NotificationType };
  * it also emails each one with the organization's sender (Settings -> Email, else the server
  * default; src/lib/email/settings.ts, T9). Each organization can turn the email off per
  * notification type (Settings -> Email -> Emails sent; Organization.emailDisabledTypes).
- * Expo push (docs/TODO.md F4) will hook in the same place.
+ * The recipients' registered phones also get a push (src/lib/push.ts).
  */
 
 export type NotifyInput = {
@@ -30,7 +31,7 @@ export type NotifyInput = {
 
 /**
  * Creates one notification per distinct recipient, skipping null ids and the actor, and
- * emails it to them (see emailNotification). Returns how many in-app notifications were made.
+ * emails (see emailNotification) and pushes it to them. Returns how many in-app notifications were made.
  * Best effort: a failure is logged, never thrown, so it can't undo or fail the
  * request that triggered it. Call it after the triggering write has committed.
  */
@@ -38,7 +39,7 @@ export async function notify(recipientIds: readonly (string | null | undefined)[
   const recipients = [...new Set(recipientIds.filter((id): id is string => !!id && id !== n.actorId))];
   if (recipients.length === 0) return 0;
   try {
-    const { count } = await db.notification.createMany({
+    const created = await db.notification.createManyAndReturn({
       data: recipients.map((recipientId) => ({
         recipientId,
         actorId: n.actorId ?? null,
@@ -47,9 +48,10 @@ export async function notify(recipientIds: readonly (string | null | undefined)[
         body: n.body ?? null,
         link: n.link ?? null,
       })),
+      select: { id: true, recipientId: true },
     });
-    await emailNotification(recipients, n);
-    return count;
+    await Promise.all([emailNotification(recipients, n), pushNotifications(created, n)]);
+    return created.length;
   } catch (err) {
     console.error("notify failed", n.type, err);
     return 0;

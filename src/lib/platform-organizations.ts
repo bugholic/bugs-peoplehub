@@ -45,6 +45,7 @@ export async function deleteOrganization(organizationId: string): Promise<{ file
     dbUnscoped.attendanceEdit.deleteMany({ where }),
     dbUnscoped.attendanceSession.deleteMany({ where }),
     dbUnscoped.attendanceLog.deleteMany({ where }),
+    dbUnscoped.pushDevice.deleteMany({ where }),
     dbUnscoped.notification.deleteMany({ where }),
     dbUnscoped.employeeProfile.deleteMany({ where }),
     dbUnscoped.employee.deleteMany({ where }),

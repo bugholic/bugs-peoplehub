@@ -18,6 +18,8 @@ export type RequestUser = {
 
 export type RequestIdentity = {
   source: "web" | "mobile";
+  /** Better Auth Session.id; absent for a Clerk bearer token. */
+  sessionId?: string;
   userId: string;
   organizationId: string | null;
   orgRole: string | null;
@@ -60,6 +62,7 @@ async function webIdentity(requestHeaders: Headers): Promise<RequestIdentity | n
 
   return {
     source: "web",
+    sessionId: session.session.id,
     userId,
     organizationId,
     orgRole,

@@ -429,6 +429,9 @@ export const activityListQuery = z
 /** `ids` omitted = mark all read. */
 export const notificationReadSchema = z.object({ ids: z.array(id).min(1).max(200).optional() }).strict();
 
+const expoPushToken = z.string().max(200).regex(/^Expo(nent)?PushToken\[[^\]\s]+\]$/, "Not an Expo push token");
+export const pushDeviceSchema = z.object({ token: expoPushToken, platform: z.enum(["android", "ios"]) }).strict();
+
 // ---- Platform console: plans and subscriptions (managed outside any organization) ----
 
 const planSlug = z.string().trim().min(2).max(40).regex(/^[a-z0-9-]+$/, "Use lowercase letters, numbers and dashes");

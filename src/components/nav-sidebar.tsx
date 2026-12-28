@@ -68,7 +68,7 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 
 /**
  * PeopleHub brand: the text-free mark plus a live "PeoplesHub" wordmark that fills the available width.
- * `mark-light` (navy/gradient) is for light surfaces, `mark-dark` (white) for dark ones.
+ * One flat blue: `mark-light` (#0080cc) is for light surfaces, `mark-dark` (#3da9f5) for dark ones.
  * tone="auto" follows the theme (`dark:` variant); tone="on-dark" is for surfaces that are dark in both themes.
  * The wordmark is hidden when `compact` or when the sidebar rail is collapsed (`group-data-[collapsible=icon]`), leaving the mark.
  */
@@ -78,10 +78,10 @@ export function Logo({ className, compact, tone = "auto" }: { className?: string
   /* eslint-disable @next/next/no-img-element */
   return (
     <div className={cn("flex w-full items-center gap-3", className)}>
-      <img src="/brand/mark-light.png" alt="" width={235} height={192} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "hidden" : "dark:hidden")} />
-      <img src="/brand/mark-dark.png" alt="" width={252} height={192} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "" : "hidden dark:block")} />
+      <img src="/brand/mark-light.svg" alt="" width={92} height={76} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "hidden" : "dark:hidden")} />
+      <img src="/brand/mark-dark.svg" alt="" width={92} height={76} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "" : "hidden dark:block")} />
       <span className={cn("min-w-0 flex-1 truncate text-2xl font-bold leading-none tracking-tight", onDark && "text-white", compact ? "hidden" : "group-data-[collapsible=icon]:hidden")}>
-        Peoples<span className="bg-linear-to-r from-[#8b3cff] to-[#00b4ff] bg-clip-text text-transparent">Hub</span>
+        Peoples<span className={onDark ? "text-[#3da9f5]" : "text-[#0080cc] dark:text-[#3da9f5]"}>Hub</span>
       </span>
     </div>
   );

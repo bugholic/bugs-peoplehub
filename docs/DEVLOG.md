@@ -125,11 +125,34 @@ Journal entry template:
 | D-56 | 2026-12-24 | Added Employee composite indexes `(organizationId, status)`, `(organizationId, departmentId, status)` and `(organizationId, reportingManagerId, status)` (`prisma/migrations/20261226030000_employee_tenant_indexes`). | Directory, lookups, department presence and direct-report queries filter on these tenant-scoped columns; the only prior Employee index was `organizationId`. | `prisma/schema.prisma`, `prisma/migrations/20261226030000_employee_tenant_indexes/migration.sql` |
 | D-57 | 2026-12-24 | **Activity log is written explicitly by each route, after the change is saved, best effort** (`logActivity` / `logChanges`; a failure goes to `console.error`). Rows have no foreign keys and carry copied names. A test fails when a mutating route neither records nor is listed as exempt. | A Prisma extension or database trigger would catch everything but only sees rows, not intent ("approved leave" vs. three table writes), nor the actor in jobs. Writing inside each transaction would make a log failure block the action. Tradeoff: a crash between the two writes loses that entry. | `src/lib/activity.ts`, `src/lib/activity-record.ts`, `src/lib/__tests__/activity-coverage.test.ts` |
 | D-58 | 2026-12-24 | The log is for organization admins only (not a grantable permission), on every plan, and never pruned. It never holds secrets, personal / identity / bank values (field names only), leave reasons, decision notes or punch coordinates; the platform operator appears as "Platform administrator". | It shows what everyone did, including HR, so a custom role shouldn't open it. Admins can already see the underlying records; the log shouldn't be a second copy of sensitive data that outlives them. | `src/app/api/activity/route.ts`, `src/lib/activity.ts` |
+| D-59 | 2026-12-28 | **Push goes through Expo's push service from `notify()`**, and a `PushDevice` belongs to the Better Auth `Session` with a cascading foreign key. | Same single entry point as email. Tying the phone to the session means sign-out, "sign out other sessions" and password resets stop the pushes with no extra code. Receipts are read before the phone's next push instead of by a job, because Vercel Hobby cron is daily. Tradeoff: text passes through Expo and Google. | `src/lib/push.ts`, `src/lib/notifications.ts`, `prisma/migrations/20261228000000_push_devices` |
+| D-60 | 2026-12-28 | The Android version comes from a `version.json` release asset, not the GitHub API or an env var. `MOBILE_MIN_VERSION` is capped at the published version. | Assets aren't rate limited and are written by the build itself, so a release needs no server change. The cap prevents locking everyone out with nothing to install. | `src/lib/mobile-release.ts`, `src/app/api/mobile/version/route.ts` |
 | D-61 | 2026-12-28 | **Being a reporting manager grants approve rights.** Anyone with an active direct report gets `leave.approve_team`, `attendance.approve_team` and `attendance.report_team` on top of their role. Derived per request, never stored. Amends D-17: the HR queue is used only when the manager is missing, inactive or has no login. | A Member picked as reporting manager could not approve, and requests went to HR without telling anyone. Assigning the Manager role on selection was rejected: it could overwrite a custom role and would go stale when the reporting line changes. Cost: a reporting manager can no longer be denied approval by role, and one more `count` per non-admin request. | `src/lib/permissions.ts`, `src/lib/authz.ts`, `src/lib/access-roles.ts`, `src/lib/approvals.ts` |
+| D-62 | 2026-12-28 | **The logo is one unbroken ribbon forming three people arm in arm**, in one flat blue: `#0080cc` (matches `--primary`) on light, `#3da9f5` on dark. SVG is the master format. | The old symmetric mark (antennae, side figures) looked like an insect, and the user wants the mark to show togetherness, not a letter. Rejected: a lowercase "h" with a dot (read as a J), a "P" with a person in its bowl (too plain) a three-colour circle of people (looked like Slack) and a violet-to-blue gradient (user wants monochrome). | `public/brand/*.svg`, `src/components/nav-sidebar.tsx` (`Logo`) |
+| D-63 | 2026-12-28 | **The opening animation is server-rendered CSS in the root layout, shown once per tab session.** An inline script sets `data-splash` on `<html>` before first paint, using `sessionStorage`. | A client component would start only after hydration, flashing the page first. Playing on every load would add about 2.4 s to each refresh. Cost: the page is covered for that time on first open even if it is ready sooner, and the ribbon path is duplicated from `mark-light.svg`. The desk loader (D-53) still shows if data takes longer. | `src/components/logo-splash.tsx`, `src/components/inline-script.tsx`, `src/app/layout.tsx`, `src/app/globals.css` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-28: Logo redesign and opening animation
+
+**Changed**
+- The mark was an H of two panels with antennae and side figures, and looked like an insect (user request) → one unbroken ribbon forming three people arm in arm, in one flat blue (lighter on dark). "Hub" in the wordmark went from a gradient to the same blue.
+- `Logo` loaded `mark-*.png` → it loads the new `mark-*.svg`. The PNGs keep their file names; `mark-*.png` are now 232×192.
+- `dark-people-hub-logo.png` had leftover background texture and a sparkle in its pixels → clean transparent art. Lockups set the wordmark in Geist Bold, as outlines.
+- `favicon.ico` (16, 32, 48, 64) and `apple-icon.png` (white mark on a blue tile) redrawn.
+- Opening the app went straight to the page or the desk loader → `LogoSplash` first draws the ribbon, lands the three heads and shows the name, then fades out (2.4 s, once per tab session, skipped with reduced motion).
+
+**Decisions:** D-62, D-63 (new)
+
+**Key files:** `public/brand/*`, `src/app/favicon.ico`, `src/app/apple-icon.png`, `src/components/logo-splash.tsx`, `src/components/inline-script.tsx`, `src/components/nav-sidebar.tsx`, `src/app/layout.tsx`, `src/app/globals.css`
+
+**Commits:** not committed yet
+
+**Verified:** tsc and eslint clean on the changed files. `/sign-in` in headless Chrome on a local dev server, light and dark: animation frames, not replayed on reload, not shown with reduced motion, no console errors. Signed-in pages not checked.
+
+**Follow-ups:** the mobile app (`../mobile/assets/images`) has its own copies of the brand art and its own native splash, not changed here.
 
 ### 2026-12-28: Reporting managers can approve without a separate role
 
@@ -147,6 +170,23 @@ Journal entry template:
 **Verified:** tsc and eslint clean; full suite on a throwaway Postgres: 353 passed, 6 skipped, 4 failed. The same 4 fail on the unmodified commit (`attendance-jobs` auto-logout, `email-settings` type list, two in `leave-shorten`). Not clicked through in a browser.
 
 **Follow-ups:** none; no migration needed.
+
+### 2026-12-28: Push notifications and in-app updates for the mobile app (F4)
+
+**Changed**
+- `notify()` created the in-app notification and emailed it → it also pushes to the recipients' phones. New table `PushDevice`, route `POST /api/me/push-devices`; `RequestIdentity` now carries `sessionId`.
+- The app had no way to learn about new versions → public `GET /api/mobile/version`, read from `version.json` on the GitHub release.
+- Mobile: update card with in-app download and installer, forced update screen, push registration and tap handling; attendance log and Upcoming events now match the web.
+
+**Decisions:** D-59, D-60
+
+**Key files:** `src/lib/push.ts`, `src/lib/mobile-release.ts`, `src/lib/notifications.ts`, `src/app/api/me/push-devices/route.ts`, `src/app/api/mobile/version/route.ts`; mobile `src/lib/app-update.ts`, `src/lib/push.ts`, `src/hooks/use-push.tsx`
+
+**Commits:** not committed yet
+
+**Verified:** `tsc` and spec lint clean, `eslint` 0 errors; full suite on a throwaway local Postgres, with 4 failures that also occur on the unmodified commit (`attendance-jobs`, `email-settings`, 2 in `leave-shorten`). On an Android emulator against a local server, a debug build updated itself from versionCode 10007 to 10008 (cancel, retry, checksum, reused download, sign-in kept). Push registration and sign-out cleanup were checked through the API with a made-up token. Not tested: real push delivery (no Firebase project yet) and the release workflow's `version.json` step.
+
+**Follow-ups:** apply `20261228000000_push_devices` to Supabase before deploying; Firebase project and FCM key (mobile `RELEASING.md`); publish a release (the APK link answers 404 today).
 
 ### 2026-12-28: Approvers open Regularizations on their team's requests
 
@@ -518,7 +558,48 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_64 commits, last `cfdedf0` on 2026-12-24._
+_66 commits, last `1965676` on 2026-12-28._
+
+### 2026-12-28
+
+- **`1965676`** fixed roles bug _(bugholic, 19:02)_
+  > The manager role was needed to assign manully fixed.
+  >
+  > Now user get manager role as the user selected as reporting manager
+  <details><summary>14 files</summary>
+
+  - modified: `docs/ARCHITECTURE.md`
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/STAR.md`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/lib/__tests__/approvals.test.ts`
+  - modified: `src/lib/__tests__/permissions.test.ts`
+  - modified: `src/lib/access-roles.ts`
+  - modified: `src/lib/approvals.ts`
+  - modified: `src/lib/attendance.ts`
+  - modified: `src/lib/authz.ts`
+  - modified: `src/lib/leave.ts`
+  - modified: `src/lib/permissions.ts`
+
+  </details>
+
+- **`a829a6c`** fixed org dropdown section, FIxed the calendar of attendance _(bugholic, 11:01)_
+  > fixed the upload button
+  <details><summary>9 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `src/app/(app)/attendance/page.tsx`
+  - modified: `src/app/(app)/dashboard/policies-card.tsx`
+  - modified: `src/app/(app)/employees/[id]/leave-balances.tsx`
+  - modified: `src/app/(app)/employees/[id]/page.tsx`
+  - modified: `src/app/(app)/employees/[id]/profile-sections.tsx`
+  - modified: `src/app/(app)/organization-management/org-profile-form.tsx`
+  - modified: `src/components/nav-sidebar.tsx`
+
+  </details>
 
 ### 2026-12-24
 

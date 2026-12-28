@@ -29,11 +29,14 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 - Email: `EMAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `SECRETS_KEY`
 - Jobs and platform: `CRON_SECRET`, `PLATFORM_ADMIN_EMAILS`
 - Storage: `SUPABASE_*`, `STORAGE_REGION`
-- Mobile download link: `NEXT_PUBLIC_ANDROID_APK_URL`
+- Mobile: `NEXT_PUBLIC_ANDROID_APK_URL` (download link; `version.json` is read from the same folder), `MOBILE_MIN_VERSION` (optional, e.g. `1.0.7`: older apps must update), `EXPO_ACCESS_TOKEN` (optional, only with Expo's enhanced push security)
 
 ## Changelog
 
+- 2026-12-28: Opening animation: the logo draws itself when the app is opened, once per browser tab session (`src/components/logo-splash.tsx`); skipped with reduced motion.
+- 2026-12-28: New logo: one unbroken ribbon forming three people arm in arm, in one flat blue, replacing the mark with antennae. SVG masters in `public/brand/` (`mark-*.svg`, `*-people-hub-logo.svg`); all PNGs, `favicon.ico` and `apple-icon.png` redrawn.
 - 2026-12-28: Anyone selected as a reporting manager can approve their direct reports' leave and attendance corrections and see the team report, whatever their role.
+- 2026-12-28: Push notifications to the mobile app from `notify()` (`src/lib/push.ts`, `POST /api/me/push-devices`; apply migration `20261228000000_push_devices`) and `GET /api/mobile/version` for its in-app updater.
 - 2026-12-28: Attendance → Regularizations opens on "My team" for approvers.
 - 2026-12-28: The sidebar always shows the organization name; it is a dropdown only for users who belong to two or more organizations.
 - 2026-12-24: Activity log at `/activity` (`GET /api/activity`) for organization admins: who did what, with before and after values (apply migration `20261227000000_activity_log`).

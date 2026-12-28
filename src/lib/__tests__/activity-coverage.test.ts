@@ -11,6 +11,7 @@ const EXEMPT: Record<string, string> = {
   "calendar/preference PUT": "a personal display preference",
   "me/organizations POST": "a read that may join by email domain, recorded in src/lib/domain-join.ts",
   "notifications/read POST": "marks your own notifications as read",
+  "me/push-devices POST": "registers your own phone for push notifications",
   "mcp": "tools call the other routes, which record",
   "platform/organizations/[organizationId] DELETE": "deletes the organization, its log included",
   "platform/plans POST": "plans belong to the platform, not to an organization",

@@ -115,7 +115,11 @@ and "Unpaid" for `unlimited`. Update `LeaveBalance` in `lib/types.ts`.
 | `/employees/{id}` | `employee/[id]` |
 
 **Build.** A bell with an unread badge in the tab header, a notifications screen (tap = mark read + navigate, "Mark all read"),
-refresh on app foreground (`AppState`) plus polling while open. Push delivery comes later (TODO **F4**, Expo push); design the list so a push tap can open the same deep link.
+refresh on app foreground (`AppState`) plus polling while open. 
+
+**Push (F4, 2026-12-28, built).** `POST /api/me/push-devices` `{ token, platform }` on every start; the row ends with the session. Push `data`: `{ notificationId, link }`, same links as above. Android channel `default`.
+
+**App updates (2026-12-28, built).** `GET /api/mobile/version` (public) → `{ android: { versionName, versionCode, minVersionCode, apkUrl, sha256, size } | null }`.
 
 **Email (T9, X5, server-side only).** The server also emails every notification to its recipient (active employees who
 have joined), with a button to the web `link`, using the organization's own sender (web Settings → Email notifications:
@@ -434,3 +438,4 @@ the error message from the response on 400/409. Exclude the employee themself fr
 | 2026-12-21 | X9 | M18 company year cycle: leave/holiday `year` = cycle year; `/api/me` `yearCycle`; balances/holidays default to the current cycle; `CYCLE_CHANGE` adjustment kind. Mobile updated (default year from server, holidays screen labels) |
 | 2026-12-28 | Regularization fix | M5: default the regularization list to the team scope for approvers. Mobile not changed |
 | 2026-12-21 | X10 | MCP employee self-service tools (check in/out, apply/withdraw leave) wrap existing endpoints; no API or mobile change |
+| 2026-12-28 | F4 | M4 push notifications and in-app updates; M5 team scope default for approvers; attendance log ends at today and Upcoming events is grouped by day, as on the web. Mobile updated in the same change |

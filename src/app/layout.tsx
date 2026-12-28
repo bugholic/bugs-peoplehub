@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { LogoSplash } from "@/components/logo-splash";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -12,7 +13,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "PeopleHub",
   description: "Employee directory, leave and attendance",
-  // Tab icon follows the OS colour scheme: navy art for light tab strips, white art for dark ones. favicon.ico stays as the fallback.
+  // Tab icon follows the OS colour scheme: brand blue for light tab strips, a lighter blue for dark ones. favicon.ico stays as the fallback.
   icons: {
     icon: [
       { url: "/brand/icon-light.png", type: "image/png", media: "(prefers-color-scheme: light)" },
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" suppressHydrationWarning className={cn("h-full antialiased", geistSans.variable, geistMono.variable)}>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <LogoSplash />
           <TooltipProvider delayDuration={200}>
             {children}
             <Toaster richColors position="top-right" />

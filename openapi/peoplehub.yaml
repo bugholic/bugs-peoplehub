@@ -15,6 +15,7 @@ tags:
   - name: Policies
   - name: Activity
   - name: Jobs
+  - name: Mobile
   - name: Platform
 
 components:
@@ -1020,6 +1021,60 @@ paths:
                   unreadCount: { type: integer }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/me/push-devices:
+    post:
+      tags: [Notifications]
+      summary: Register this phone for push notifications
+      description: "Called by the mobile app on every start. A token has one owner: registering it again moves it to the signed-in employee and organization. The registration ends with the sign-in session."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, platform]
+              properties:
+                token: { type: string, maxLength: 200, example: "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" }
+                platform: { type: string, enum: [android, ios] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        "400": { description: "BAD_REQUEST: the caller has no Better Auth session (e.g. a legacy bearer token)" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/mobile/version:
+    get:
+      tags: [Mobile]
+      summary: Newest published Android app, for the in-app updater
+      description: "Public. Read from version.json on the GitHub release and cached for 5 minutes."
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [android]
+                properties:
+                  android:
+                    nullable: true
+                    description: Null when no release is published or it can't be read.
+                    type: object
+                    required: [versionName, versionCode, minVersionCode, apkUrl, sha256, size]
+                    properties:
+                      versionName: { type: string, example: "1.0.7" }
+                      versionCode: { type: integer, example: 10007 }
+                      minVersionCode: { type: integer, description: "Installed versions below this must update first (MOBILE_MIN_VERSION, never above versionCode). 0 = none." }
+                      apkUrl: { type: string, format: uri }
+                      sha256: { type: string, description: "Lowercase hex digest of the APK" }
+                      size: { type: integer, description: Bytes }
 
   /api/me:
     get:

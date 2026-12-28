@@ -64,7 +64,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` skipped · `[>]` 
 ## Final: verification & mobile catch-up (deferred to the end, per user 2026-11-26)
 - [ ] **F1** Browser click-through of everything built (starting with `/leave` → Admin leave-type editor and the `/employees/[id]` Leave balances card).
 - [ ] **F2** Mobile app (`mobile/`) catch-up, spec in [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md): new balance fields (`unlimited`, `carriedForward`, `annualGrant`), adjustments, `HALF_DAY` status + late/early/OT fields (T13), combined leave apply + grouped requests (X1), and every later web feature.
-- [ ] **F4** Expo push notifications (was T10): register device tokens from `mobile/`, store per employee, send from `notify()` via the Expo push API.
+- [x] **F4** Expo push notifications (was T10): register device tokens from `mobile/`, store per employee, send from `notify()` via the Expo push API. _(2026-12-28: built with the in-app updater; delivery still needs the Firebase setup in `mobile/RELEASING.md`.)_
 - [x] **F3** Fix lint error in `src/hooks/use-mobile.ts:14` (`react-hooks/set-state-in-effect`; file added outside this work). _(2026-11-26: fixed outside this work; `eslint src` clean again.)_
 
 ## Progress log
@@ -102,3 +102,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` skipped · `[>]` 
 | 2026-12-21 | X11 | Security fix (found while reviewing MCP permissions): `PATCH /api/employees/[id]` let `employees.edit` change `status`, bypassing `employees.deactivate` (needed by `DELETE`), and reactivation skipped `assertWithinEmployeeLimit`. Now a status change needs `employees.deactivate` and reactivation checks the plan's seat cap. Web UI never sent `status` in PATCH, so no UI change. OpenAPI + `update_employee` description updated (Postman spec lint clean). +1 DB test in `mcp.test.ts` (not run: `.env` is production). `tsc`, `eslint` clean. No mobile impact. |
 | 2026-12-21 | X13 | MCP check-in/out removed (user): `check_in`, `check_out`, `get_my_attendance` dropped; assistant self-service is leave only, since an assistant can't supply a trustworthy device location (DEVLOG D-35). Server instructions, Settings card, `MCP.md` updated; `mcp-route.test.ts` asserts no punch tools. `tsc`, `eslint` clean; non-DB MCP tests 9/9. No API or mobile change. |
 | 2026-12-24 | T22 | Activity log for organization admins (user request). +3 test files (`activity.test.ts`, `activity-auth.test.ts`, `activity-coverage.test.ts`). Full suite with DB: 344 passed, 2 failures that predate it. |
+| 2026-12-28 | F4 | Push notifications (`PushDevice`, `src/lib/push.ts`) and in-app updates (`GET /api/mobile/version`); mobile calendars matched to the web. Details in DEVLOG. |

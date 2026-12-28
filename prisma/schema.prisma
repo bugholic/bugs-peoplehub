@@ -135,6 +135,7 @@ model Employee {
   balanceAdjustmentsMade LeaveBalanceAdjustment[] @relation("AdjustedBy")
   notifications          Notification[]           @relation("NotificationRecipient")
   notificationsSent      Notification[]           @relation("NotificationActor")
+  pushDevices            PushDevice[]
   profile                EmployeeProfile?
   attendanceEdits        AttendanceEdit[]         @relation("AttendanceEdited")
   attendanceEditsMade    AttendanceEdit[]         @relation("AttendanceEditor")
@@ -503,6 +504,7 @@ model Session {
   activeOrganizationId String?
   oauthRefreshTokens   OauthRefreshToken[]
   oauthAccessTokens    OauthAccessToken[]
+  pushDevices          PushDevice[]
 
   @@index([userId])
 }
@@ -617,6 +619,34 @@ model Notification {
 
   @@index([recipientId, readAt, createdAt])
   @@index([organizationId])
+}
+
+/**
+ * A phone that receives push notifications (src/lib/push.ts). One row per Expo push token: signing in as
+ * someone else, or switching organization, on the same phone moves the row. It belongs to the sign-in
+ * session, so signing out (or being signed out from another device) stops the pushes.
+ */
+model PushDevice {
+  id             String    @id @default(cuid())
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String    @default("")
+  employeeId     String
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  sessionId      String
+  session        Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // ExponentPushToken[...]
+  token          String    @unique
+  // "android" | "ios"
+  platform       String
+  // Expo's id for the last push, used to read its delivery receipt before the next one.
+  lastTicketId   String?
+  lastSentAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([organizationId, employeeId])
+  @@index([employeeId])
+  @@index([sessionId])
 }
 
 /**

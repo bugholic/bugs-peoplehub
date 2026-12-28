@@ -1,11 +1,25 @@
 # Work log (STAR)
 
+## 2026-12-28: Logo redesign and opening animation
+
+- **Situation:** The logo's antennae and side figures made it look like an insect, and the app opened with no brand moment.
+- **Task:** Design a mark that shows people together and stays readable at favicon size, and animate it on open without a flash of the page or a replay on every refresh.
+- **Action:** Tested concepts as SVGs at 16 to 36 px on light and dark. Dropped a lowercase "h", a "P" and a three-colour circle after feedback (J, too plain, Slack). Settled on one ribbon forming three people, in a single flat blue. Rendered the splash on the server with CSS only (`stroke-dashoffset`), and gated it with an inline script that reads `sessionStorage` before first paint.
+- **Result:** All logo files and icons replaced. In headless Chrome on `/sign-in`, light and dark, the animation plays on first open, not on reload or with reduced motion, with no console errors. Not checked on signed-in pages, not deployed, and the mobile app still has the old art.
+
 ## 2026-12-28: Correction requests that never reached the reporting manager
 
 - **Situation:** An attendance correction was approved by an admin, and the reporting manager had never seen it. Selecting a reporting manager and giving them approval rights were separate settings, and a missing right sent requests to HR with no warning.
 - **Task:** Make the selected reporting manager enough for approvals, without overwriting custom roles, exposing requests to skip-level managers or touching the production database.
 - **Action:** Traced submit, routing, list and notification code. Derived the team permissions from active direct reports inside `effectivePermissions()` instead of storing a role, and reduced `resolveApprover()` to "active and has a login". Also made the Regularizations tab open on the team list for approvers. Compared failing tests with an unmodified copy of the commit.
 - **Result:** Tests on a throwaway Postgres confirm a Member with a report receives and can decide the request, and loses the rights with their last active report. 353 tests pass; the 4 failures also occur without the change. The original request's exact routing was not confirmed, and the change is not deployed.
+
+## 2026-12-28: Push delivery and app version API for the mobile app
+
+- **Situation:** `notify()` reached people in the app and by email only, and the mobile app couldn't learn that a new version existed.
+- **Task:** push to phones without slowing requests, without pushing to signed-out phones, and publish the version with no manual step per release.
+- **Action:** added `PushDevice` with a cascading foreign key to the Better Auth `Session`, a sender that runs after the response and drops dead tokens from tickets and receipts, and `GET /api/mobile/version`, which reads a release asset instead of GitHub's rate-limited API and caps the minimum version at the published one.
+- **Result:** the new tests pass; the 4 failures in the full suite also occur on the unmodified commit. Against a local server, registering stored the phone and signing out removed it. The migration is not applied to production, and delivery through Firebase is not tested.
 
 ## 2026-12-24: Activity log for organization admins
 
