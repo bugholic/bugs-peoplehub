@@ -126,12 +126,31 @@ function OrgMark({ name, logo }: { name: string; logo?: string | null }) {
   );
 }
 
-/** Switches the session's active organization. Organizations are created on /select-org, not here. */
+/**
+ * Shows the active organization. It is a dropdown that switches organization only when the user belongs to
+ * at least two; otherwise a plain, non-interactive label.
+ * Organizations are created on /select-org, not here.
+ */
 function OrgSwitcher() {
   const { data: organizations } = authClient.useListOrganizations();
   const { data: active } = authClient.useActiveOrganization();
   const { isMobile } = useSidebar();
   const name = active?.name ?? "Organization";
+
+  if (!organizations || organizations.length < 2) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton asChild tooltip={name} className="cursor-default hover:bg-transparent hover:text-sidebar-foreground active:bg-transparent active:text-sidebar-foreground">
+            <div>
+              <OrgMark name={name} logo={active?.logo} />
+              <span className="truncate font-medium">{name}</span>
+            </div>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
 
   async function select(organizationId: string) {
     const { error } = await authClient.organization.setActive({ organizationId });
@@ -152,7 +171,7 @@ function OrgSwitcher() {
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56" side={isMobile ? "bottom" : "right"} align="start" sideOffset={4}>
             <DropdownMenuGroup>
-              {organizations?.map((o) => (
+              {organizations.map((o) => (
                 <DropdownMenuItem key={o.id} disabled={o.id === active?.id} onSelect={() => select(o.id)}>
                   <OrgMark name={o.name} logo={o.logo} />
                   <span className="truncate">{o.name}</span>

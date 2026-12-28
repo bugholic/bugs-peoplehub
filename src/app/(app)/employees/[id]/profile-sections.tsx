@@ -40,8 +40,8 @@ export function ProfileSections({ employeeId }: { employeeId: string }) {
       .catch((e) => setError(errorMessage(e)));
   }, [employeeId]);
 
-  if (error) return <div className="lg:col-span-3"><Alert>{error}</Alert></div>;
-  if (!profile) return <div className="lg:col-span-3"><Spinner /></div>;
+  if (error) return <div className="xl:col-span-3"><Alert>{error}</Alert></div>;
+  if (!profile) return <div className="xl:col-span-3"><Spinner /></div>;
 
   return (
     <>
@@ -116,7 +116,7 @@ function SectionCard({
 
   const { title, description } = SECTION_LABELS[section];
   return (
-    <Card className={section === "personal" || section === "sensitive" ? "lg:col-span-2" : "self-start"}>
+    <Card className={section === "personal" || section === "sensitive" ? "xl:col-span-2" : "self-start"}>
       <CardTitle
         action={
           !editing && (

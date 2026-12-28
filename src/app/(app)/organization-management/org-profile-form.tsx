@@ -6,7 +6,7 @@ import { Alert, Button, Card, CardTitle, Field, Input } from "@/components/ui";
 
 type Org = { name: string; empPrefix: string; createdAt: string };
 
-/** Organization name (editable, shown in the organization switcher) plus read-only identity facts rendered below `children`. */
+/** Organization name (editable) plus read-only identity facts rendered below `children`. */
 export function OrgProfileForm({ plan, children }: { plan: string; children?: ReactNode }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [name, setName] = useState("");
@@ -32,7 +32,7 @@ export function OrgProfileForm({ plan, children }: { plan: string; children?: Re
       const r = await apiFetch<Org>("/api/organization/profile", { method: "PATCH", body: JSON.stringify({ name }) });
       setOrg(r);
       setName(r.name);
-      setMessage("Organization name saved. Reload to see it in the organization switcher.");
+      setMessage("Organization name saved. Reload to see it across the app.");
     } catch (err) {
       setError(errorMessage(err));
     } finally {

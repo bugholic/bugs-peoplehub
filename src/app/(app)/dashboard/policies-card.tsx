@@ -3,7 +3,6 @@
 import { type FormEvent, useRef, useState } from "react";
 import { apiFetch, errorMessage, invalidateApiCache } from "@/lib/api-client";
 import { Alert, Button, Card, CardTitle, Input } from "@/components/ui";
-import { PlusIcon } from "@/components/icons";
 import { MAX_POLICY_BYTES, formatBytes } from "@/lib/upload-limits";
 
 export type Policy = {
@@ -275,7 +274,6 @@ export function PoliciesCard({
             />
           </div>
           <Button type="submit" size="sm" disabled={busy === "add"} className="self-start">
-            <PlusIcon size={14} />
             {busy === "add" ? "Uploading…" : "Upload policy"}
           </Button>
         </form>

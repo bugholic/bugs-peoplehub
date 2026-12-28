@@ -95,7 +95,7 @@ export function LeaveBalancesCard({ employeeId, canAdjust }: { employeeId: strin
   }
 
   return (
-    <Card className="lg:col-span-3">
+    <Card className="xl:col-span-3">
       <CardTitle
         action={
           <div className="flex items-center gap-2">

@@ -258,7 +258,10 @@ function MyAttendanceTab() {
         <Spinner />
       ) : (
         <Table head={["Date", "Status", "Mode", "First in", "Last out", "Worked"]} minWidth={720}>
-          {[...days].sort((a, b) => b.date.localeCompare(a.date)).map((d) => {
+          {[...days]
+            .filter((d) => d.date <= todayIso())
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map((d) => {
             const isToday = d.date === todayIso();
             return (
               <tr key={d.date} className={isToday ? "bg-accent/60" : "hover:bg-muted"}>

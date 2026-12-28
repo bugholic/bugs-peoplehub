@@ -286,8 +286,8 @@ export default function EmployeeDetailPage() {
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       {success && <div className="mb-4"><Alert kind="success">{success}</Alert></div>}
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="grid gap-5 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
           <CardTitle
             action={
               canEdit &&
@@ -332,7 +332,7 @@ export default function EmployeeDetailPage() {
                     ))}
                   </Select>
                 ) : employee.shift ? (
-                  `${employee.shift.name} · ${employee.shift.startTime}–${employee.shift.endTime}`
+                  shiftLabel(employee.shift)
                 ) : (
                   "Default"
                 )
@@ -458,6 +458,11 @@ export default function EmployeeDetailPage() {
       </div>
     </div>
   );
+}
+
+function shiftLabel(shift: { name: string; startTime: string; endTime: string }) {
+  const name = /^flexible\b/i.test(shift.name) ? "Flexible" : shift.name;
+  return `${name} · ${shift.startTime}–${shift.endTime}`;
 }
 
 function Detail({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
