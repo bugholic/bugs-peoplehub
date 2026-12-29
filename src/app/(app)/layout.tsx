@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { requirePageSession } from "@/lib/authz";
 import { AppSidebar, SiteHeader } from "@/components/nav-sidebar";
 import { ApiCacheScope } from "@/components/api-cache-scope";
-import { AppDownloadPrompt } from "@/components/app-download-prompt";
 import { TimeZoneScope } from "@/components/time-zone-scope";
 import { YearCycleScope } from "@/components/year-cycle-scope";
 import { employeeTimeZone, organizationYearStart } from "@/lib/timezone";
@@ -20,7 +19,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <ApiCacheScope scope={`${session.userId}:${session.organizationId}`} />
       <TimeZoneScope timeZone={timeZone} />
       <YearCycleScope startMonth={yearStartMonth} />
-      <AppDownloadPrompt />
       <AppSidebar session={session} />
       <SidebarInset className="min-w-0">
         <SiteHeader />

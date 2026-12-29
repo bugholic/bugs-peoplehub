@@ -1,6 +1,6 @@
 # Cutover runbook: Clerk → Better Auth
 
-> **Import done (2026-12-23).** Kept as a record. `npm run auth:import` has since been removed; the script is in git at commit `a79c23e`.
+> **Import done (2026-12-23).** Kept as a record. `npm run auth:import` has since been removed; the script is in git at commit `e7193c4`.
 
 ## What carries over
 

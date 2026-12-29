@@ -358,8 +358,8 @@ something changed). Other viewers who aren't the employee see email and phone re
 the error message from the response on 400/409. Exclude the employee themself from the manager picker.
 
 **Web only.** Dashboard card + sidebar item "Download Android APK", shown when
-`NEXT_PUBLIC_ANDROID_APK_URL` is set (the APK is hosted externally), and a download dialog once per tab session
-while a release is published (2026-12-28). Nothing to port.
+`NEXT_PUBLIC_ANDROID_APK_URL` is set (the APK is hosted externally). The download dialog added on 2026-12-28 was
+removed on 2026-12-29. Nothing to port.
 
 ---
 

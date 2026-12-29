@@ -69,9 +69,9 @@ Journal entry template:
 | D-02 | 2026-10-18 | Contract-first API: `openapi/peoplehub.yaml` describes every route, the Postman collection is generated from it, spec lint must stay clean. | One reviewable contract for web, mobile and tests. | `openapi/`, `postman/` |
 | D-03 | 2026-10-18 | `@db.Date` columns are serialized with `toIsoDate()` (`YYYY-MM-DD`), never as a full ISO datetime. | `parseIsoDate` in the UI is strict; a datetime string crashed the dashboard holidays widget. | `src/lib/dates.ts`, every route returning a date |
 | D-04 | 2026-10-19 | Attendance is a day log with several **sessions**; each session is `OFFICE` (inside a location geofence) or `REMOTE`; ending a remote session raises a `RemoteWorkRequest` for HR. | Lets people check in/out several times a day and work remotely, with HR review instead of a hard block. | `src/lib/attendance.ts`, migrations `20261019044304_office_geofence_remote_work`, `20261019060000_attendance_sessions` |
-| D-05 | 2026-11-24 | Clerk replaces the hand-rolled JWT (`jose` + `bcryptjs`) auth; users start fresh in Clerk. | Managed auth, social login, organizations, and later OAuth for MCP. | `src/lib/authz.ts`, `src/app/sign-in`, commit `4392efb` |
+| D-05 | 2026-11-24 | Clerk replaces the hand-rolled JWT (`jose` + `bcryptjs`) auth; users start fresh in Clerk. | Managed auth, social login, organizations, and later OAuth for MCP. | `src/lib/authz.ts`, `src/app/sign-in`, commit `8c22d4a` |
 | D-06 | 2026-11-24 | Multi-tenancy through Clerk Organizations: `organizationId` on every tenant table, enforced by a tenant-scoped Prisma client that **fails closed** with no active org; `dbUnscoped` only for seed/maintenance/platform. | Full isolation between companies without trusting each route to filter. | `src/lib/db.ts`, migration `20261124010000_multi_tenant_clerk`, `tenant-scope.test.ts` |
-| D-07 | 2026-11-24 | Authorization is per resource (`requireSession` / `requirePermission` in every handler), not path matching in middleware; `proxy.ts` only runs `clerkMiddleware()`. | Clerk deprecated `createRouteMatcher`; path rules can drift from Next routing. | `src/proxy.ts`, commit `b6e8a8c` |
+| D-07 | 2026-11-24 | Authorization is per resource (`requireSession` / `requirePermission` in every handler), not path matching in middleware; `proxy.ts` only runs `clerkMiddleware()`. | Clerk deprecated `createRouteMatcher`; path rules can drift from Next routing. | `src/proxy.ts`, commit `01dbd47` |
 | D-08 | 2026-11-24 | Employee codes = two-letter org prefix + atomic serial (`AC001`); the prefix is fixed at creation. | Predictable per-org codes that don't change when the org is renamed. | `src/lib/emp-code.ts`, `Organization.empPrefix/empSerial` |
 | D-09 | 2026-11-24 | Files (photos, banner) live in object storage behind app routes that check permissions, sniff magic bytes (JPEG/PNG/WebP only) and cap size. | Private bucket, tenant-scoped keys, never trust `Content-Type`. | `src/lib/storage.ts`, `/api/employees/[id]/photo`, `/api/organization/banner` |
 | D-10 | 2026-11-26 | Permission model: a catalog of keys enforced by routes; custom access roles layer on top of always-on employee self-service; Clerk org admins always hold every permission. | HRMS-style roles (HR, team lead) without hard-coded role checks, and no way for an org to lock itself out. | `src/lib/permissions.ts`, `src/lib/access-roles.ts`, `/roles` |
@@ -88,7 +88,7 @@ Journal entry template:
 | D-21 | 2026-12-14 | Connecting an AI assistant is itself a permission, `org.mcp`, enforced in `resolveMcpSession`; admins always hold it, no preset includes it. | Admins decide who may act through an assistant. | `src/lib/mcp/session.ts`, `permissions.ts` |
 | D-22 | 2026-12-15 | Platform plans: a plan grants modules + an active-employee cap; `route()` gates every API path by module; platform admins are an email allowlist (`PLATFORM_ADMIN_EMAILS`, fails closed). | Sell tiers; the vendor team manages orgs without being org members. | `src/lib/plans.ts`, `src/lib/subscription.ts`, `src/lib/platform-auth.ts`, `/platform` |
 | D-23 | 2026-12-15 | Join by company email domain is implemented in the app (`Organization.emailDomain`; membership created on sign-in with a verified address), not with Clerk Verified Domains; free mail providers can't be claimed. | Clerk's feature only sends invites/suggestions and needs instance setup. | `src/lib/domain-join.ts` |
-| D-24 | 2026-12-15 | Banner uploads capped at 4 MB and resized/re-encoded in the browser. | Vercel rejects function bodies over 4.5 MB before the route runs. | `src/lib/upload-limits.ts`, commit `ebc543c` |
+| D-24 | 2026-12-15 | Banner uploads capped at 4 MB and resized/re-encoded in the browser. | Vercel rejects function bodies over 4.5 MB before the route runs. | `src/lib/upload-limits.ts`, commit `6f847e8` |
 | D-25 | 2026-12-16 | Shift reminders run every 5 minutes from GitHub Actions calling `/api/cron/shift-reminders`; they are once-per-boundary via the notification `link`. | Vercel Hobby only allows daily crons. | `.github/workflows/shift-reminders.yml`, `src/lib/jobs/shift-reminders.ts` |
 | D-26 | 2026-12-16 | Move the database and storage from Neon to **Supabase**; Neon stays as a frozen copy. RLS is enabled with **no policies** on every public table; **every migration that creates a table must enable RLS**. | Supabase exposes `public` through PostgREST with the anon key; the app only uses Prisma (owner role bypasses RLS). | `scripts/migrate-db-from-neon.ts`, migration `20261216010000_enable_rls` |
 | D-27 | 2026-12-17 | Offline punches carry a client id (unique per session side, replay-safe) and an optional `occurredAt` clamped to ≤5 min in the future and ≤48 h old, ordered against the day's sessions. | Mobile can queue punches offline without duplicates or time travel. | `src/lib/attendance.ts`, migration `20261217000000_punch_client_ids` |
@@ -131,12 +131,24 @@ Journal entry template:
 | D-62 | 2026-12-28 | **The logo is one unbroken ribbon forming three people arm in arm**, in one flat blue: `#0080cc` (matches `--primary`) on light, `#3da9f5` on dark. SVG is the master format. | The old symmetric mark (antennae, side figures) looked like an insect, and the user wants the mark to show togetherness, not a letter. Rejected: a lowercase "h" with a dot (read as a J), a "P" with a person in its bowl (too plain) a three-colour circle of people (looked like Slack) and a violet-to-blue gradient (user wants monochrome). | `public/brand/*.svg`, `src/components/nav-sidebar.tsx` (`Logo`) |
 | D-63 | 2026-12-28 | **The opening animation is server-rendered CSS in the root layout, shown once per tab session.** An inline script sets `data-splash` on `<html>` before first paint, using `sessionStorage`. | A client component would start only after hydration, flashing the page first. Playing on every load would add about 2.4 s to each refresh. Cost: the page is covered for that time on first open even if it is ready sooner, and the ribbon path is duplicated from `mark-light.svg`. The desk loader (D-53) still shows if data takes longer. | `src/components/logo-splash.tsx`, `src/components/inline-script.tsx`, `src/app/layout.tsx`, `src/app/globals.css` |
 | D-64 | 2026-12-28 | **Every loader in the web app is the PeopleHub logo**, drawing and undrawing on a loop. The opening splash, `Spinner`, the full-screen loader and loading toasts share `AnimatedLogoMark`. Supersedes D-53 (desk loader visual; where it shows is unchanged) and D-54 (ring/dot spinner). | User found too many kinds of animation. The sign-in street and check-in desk are illustrations, not loaders, and stay animated by the user's choice. | `src/components/logo-loader.tsx`, `src/components/ui.tsx`, `src/app/loading.tsx`, `src/app/globals.css` |
-| D-65 | 2026-12-28 | **The app download prompt opens once per tab session and only while an APK is published.** It reads `GET /api/mobile/version` and links to that release's `apkUrl`; never shown on iPhone or iPad. | The user wants it each time the web app is opened. The build-time link alone can't tell whether a release exists (it answered 404). Rejected: on every page load (repeats on refresh), "don't show again" (not asked for). Tradeoffs: one more request per session; people who already installed the app still see it, because a browser can't tell. | `src/components/app-download-prompt.tsx`, `src/app/(app)/layout.tsx` |
-| D-66 | 2026-12-29 | **The app download prompt shows only on Android.** Amends D-65, which also showed it on desktop. | The user doesn't want it on laptops, where the APK can't be installed. The sidebar link and dashboard card still offer the download there. Tradeoff: an Android browser in desktop-site mode hides "Android" from the user agent, so it gets no prompt. |
+| D-65 | 2026-12-28 | _(superseded by D-67)_ **The app download prompt opens once per tab session and only while an APK is published.** It reads `GET /api/mobile/version` and links to that release's `apkUrl`; never shown on iPhone or iPad. | The user wants it each time the web app is opened. The build-time link alone can't tell whether a release exists (it answered 404). Rejected: on every page load (repeats on refresh), "don't show again" (not asked for). Tradeoffs: one more request per session; people who already installed the app still see it, because a browser can't tell. | `src/components/app-download-prompt.tsx`, `src/app/(app)/layout.tsx` |
+| D-66 | 2026-12-29 | _(superseded by D-67)_ **The app download prompt shows only on Android.** Amends D-65, which also showed it on desktop. | The user doesn't want it on laptops, where the APK can't be installed. The sidebar link and dashboard card still offer the download there. Tradeoff: an Android browser in desktop-site mode hides "Android" from the user agent, so it gets no prompt. |
+| D-67 | 2026-12-29 | **The web app has no app download prompt.** Supersedes D-65 and D-66. The sidebar link and dashboard card stay, and `GET /api/mobile/version` stays because the mobile updater reads it. | The user asked to remove the popup. Tradeoff: Android users of the web app find the app only through the sidebar or dashboard. | `src/app/(app)/layout.tsx` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-29: App download prompt removed
+
+**Changed**
+- Signed-in pages opened the `AppDownloadPrompt` dialog on Android once per tab session → the component and its mount in the `(app)` layout are deleted (user request). The sidebar link, dashboard card and `GET /api/mobile/version` are unchanged.
+
+**Decisions:** D-67 (supersedes D-65, D-66)
+
+**Key files:** `src/app/(app)/layout.tsx`, `src/components/app-download-prompt.tsx` (deleted)
+
+**Commits:** not committed yet
 
 ### 2026-12-29: App download prompt only on Android
 
@@ -296,7 +308,7 @@ Journal entry template:
 
 **Commits:** none yet
 
-**Verified:** on a throwaway Postgres 16 container: full suite 344 passed, 6 skipped, 2 failed; the same 2 (`attendance-jobs.test.ts` auto-logout, `email-settings.test.ts` type list) fail on unmodified `c1ea7bf`. `tsc` clean, `eslint src` 0 errors, `next build` passes, spec lint clean. Production build driven in headless Chrome: list, expand, load more, search, category filter, empty state, 390 px width; a non-admin gets 403 from the API and a redirect from the page. Production not touched.
+**Verified:** on a throwaway Postgres 16 container: full suite 344 passed, 6 skipped, 2 failed; the same 2 (`attendance-jobs.test.ts` auto-logout, `email-settings.test.ts` type list) fail on unmodified `31473fa`. `tsc` clean, `eslint src` 0 errors, `next build` passes, spec lint clean. Production build driven in headless Chrome: list, expand, load more, search, category filter, empty state, 390 px width; a non-admin gets 403 from the API and a redirect from the page. Production not touched.
 
 **Follow-ups:** apply the migration with `npx prisma migrate deploy` before the new code serves traffic; the log starts empty (no backfill); decide on retention if the table grows; fix the 2 failing tests.
 
@@ -478,7 +490,7 @@ Journal entry template:
 
 **Key files:** `src/lib/idempotency.ts`, `prisma/migrations/20261221000000_idempotent_requests`, `src/lib/year-cycle.ts`, `prisma/migrations/20261222000000_year_cycle`, `prisma/migrations/20261224000000_policies`, `prisma/migrations/20261224010000_policy_pdfs`, `src/lib/policies.ts`, `src/app/api/policies/route.ts`, `src/app/api/policies/[id]/pdf/route.ts`, `src/app/(app)/dashboard/policies-card.tsx`, `src/lib/leave.ts`, `src/lib/timezone.ts`, `src/lib/mcp/tools.ts`, `src/lib/mcp/server.ts`, `src/app/api/employees/[id]/route.ts`, `src/app/(app)/organization/add-member.tsx`, `src/app/(app)/settings/year-cycle-setting.tsx`.
 
-**Commits:** `9db45d7` fixed design (idempotency + dashboard) · `133310c` fixed ui, added leaves MCP · `f95a2b8` added Feature: month cycle customizable · `5f99973` merged invite and add existing user into add a member card · `21862a6` added mcp for employees (X10 + X11) · the commit adding this log.
+**Commits:** `3620f32` fixed design (idempotency + dashboard) · `86da280` fixed ui, added leaves MCP · `5e0625a` added Feature: month cycle customizable · `b6e5b67` merged invite and add existing user into add a member card · `7f51dda` added mcp for employees (X10 + X11) · the commit adding this log.
 
 **Verified:** `tsc` and `eslint` clean; `postman spec lint` clean; `attendance.test.ts` + `punch.test.ts` 30/30 (including the 3 new `resolveEndedSessionMode` cases); MCP tests without a DB 8/8 (including the `tools/list` JSON Schemas). The new DB tests in `mcp.test.ts` (self-service flow, status-change permission) were **not run**: the local `.env` is the production database. Idempotency and year-cycle migrations were applied to Supabase on this day (the TODO entries written earlier still say "not yet applied").
 
@@ -492,7 +504,7 @@ Journal entry template:
 
 **Key files:** `src/lib/attendance.ts`, `src/lib/punch.ts`, `src/app/api/attendance/check-out/route.ts`, `src/lib/__tests__/punch.test.ts`.
 
-**Commits:** `a127a36` fixed logout messages (X7; "logout" here means the check-out punch messages).
+**Commits:** `71159c9` fixed logout messages (X7; "logout" here means the check-out punch messages).
 
 **Verified:** +5 tests (`punch.test.ts`, `attendance.test.ts`), `tsc`/`eslint` on changed files. Web only; mobile untouched.
 
@@ -506,7 +518,7 @@ Journal entry template:
 
 **Key files:** `scripts/migrate-db-from-neon.ts`, `src/lib/storage.ts`, `src/lib/geo.ts`, `src/app/api/organization/invitations/route.ts`, `prisma/migrations/20261217000000_punch_client_ids`, `src/lib/validators.ts` (`punchBodySchema`).
 
-**Commits:** `cdaff80` added new database, added user invite · `a034e4d` added user invite and database migrated · `51267c2` accept client punch id and timestamp on check-in/out · `8bd01ca` merge of the offline punch branch.
+**Commits:** `57d5161` added new database, added user invite · `14b41cd` added user invite and database migrated · `8fc3d36` accept client punch id and timestamp on check-in/out · `7ad6982` merge of the offline punch branch.
 
 **Follow-ups:** Neon is frozen; nothing should write to it. Any new table needs `ENABLE ROW LEVEL SECURITY` in its migration.
 
@@ -517,7 +529,7 @@ Journal entry template:
 - The 5-minute shift-reminders cron moved from `vercel.json` to `.github/workflows/shift-reminders.yml` (needs repo secrets `APP_URL`, `CRON_SECRET`). (D-25)
 - `.mcp.json` added for local tooling.
 
-**Commits:** `31844f1` added L1 to L2 emp visibility, all employees in emp tab · `abc90f2` move shift-reminders cron to GitHub Actions.
+**Commits:** `c7fb262` added L1 to L2 emp visibility, all employees in emp tab · `4be71f6` move shift-reminders cron to GitHub Actions.
 
 ### 2026-12-15: platform plans, domain join, organization management, shift reminders, calendar switch
 
@@ -530,7 +542,7 @@ Journal entry template:
 - **Shift reminders** job (`src/lib/jobs/shift-reminders.ts`, `/api/cron/shift-reminders`): 30 minutes before shift start and end, in-app + email.
 - Naming and visibility touch-ups (`visibility.ts`, `permissions.ts`, org chart), design fixes on attendance/dashboard cards, data refresh on page change.
 
-**Commits:** `ebc543c` · `f66672f` · `258229e` · `88aa243` fixed many changes (plans/subscriptions) · `045adb8` fixed design and data refresh (domain join, brand) · `fe073ca` fixed name · `2fcb4a1` fixed organizations · `584cef6` fixed design card (shift reminders) · `2e4722e` fixed design.
+**Commits:** `6f847e8` · `0cfc539` · `4552ac0` · `ae67c9b` fixed many changes (plans/subscriptions) · `0ebb94d` fixed design and data refresh (domain join, brand) · `27fee47` fixed name · `8730ccc` fixed organizations · `e7bab67` fixed design card (shift reminders) · `e438ef8` fixed design.
 
 ### 2026-12-14: per-org email sender, MCP guide and `org.mcp`
 
@@ -539,7 +551,7 @@ Journal entry template:
 - **MCP guide (X6):** the AI assistant card became a per-client connection guide placed after Email; new permission `org.mcp` enforced in `resolveMcpSession`. (D-21)
 - `/api/mcp` logs why a token was rejected (reason and Clerk code, never the token).
 
-**Commits:** `e2e6ea8` added email sender tasks · `37ef325` add MCP connection guide, gated by `org.mcp` · `a5df157` log why `/api/mcp` rejects a token.
+**Commits:** `e9c4e45` added email sender tasks · `efdf5c8` add MCP connection guide, gated by `org.mcp` · `a7796e4` log why `/api/mcp` rejects a token.
 
 **Follow-ups:** set `SECRETS_KEY` in `.env` and Vercel before saving a sender.
 
@@ -551,7 +563,7 @@ Journal entry template:
 - **Email (T9):** `src/lib/email/index.ts` (`EMAIL_PROVIDER=smtp|resend`), `templates.ts`, `npm run email:test`; `notify()` emails active, signed-up recipients via `after()`.
 - **MCP server (X4):** `POST /api/mcp` (`mcp-handler`, Clerk OAuth, RFC 9728/8414 metadata under `/.well-known`), 24 setup tools and the `set_up_company` prompt; `runAsSession` and `sessionForMember` extracted in `authz.ts`. `POST /api/employees` duplicate email: 500 → 409 `EMAIL_TAKEN`. (D-20)
 
-**Commits:** `a73d159` fixed mobile UI and other features.
+**Commits:** `950a48d` fixed mobile UI and other features.
 
 **Verified:** full suite with DB 246/246 at the time (`TODO.md` progress log).
 
@@ -561,7 +573,7 @@ Journal entry template:
 
 **Changed:** `/employees/[id]` edits department, designation, location and reporting manager inline, and email in the Contact card. `PATCH /api/employees/[id]` rejects a reporting cycle (400 `REPORTING_CYCLE`) and a duplicate email (409 `EMAIL_TAKEN`). APK links read `NEXT_PUBLIC_ANDROID_APK_URL` (`src/lib/mobile-app.ts`) and are hidden while unset.
 
-**Commits:** `778afce` added edit detail and logo (X2).
+**Commits:** `bf4643c` added edit detail and logo (X2).
 
 ### 2026-11-26: HRMS gap closing (T1–T18, T20–T21, X1)
 
@@ -576,7 +588,7 @@ Journal entry template:
 - Organization banner upload; phone input normalization.
 - Migrations `20261126*` and `20261127000000`–`20261127090000`.
 
-**Commits:** `1d8b200` added other HRMS stuff · `8526848` HRMS gap work (T1–T18, T20–T21).
+**Commits:** `2816a8f` added other HRMS stuff · `5d2ba20` HRMS gap work (T1–T18, T20–T21).
 
 **Verified:** ~200 Vitest tests at the time; DB tests then ran against Neon.
 
@@ -591,7 +603,7 @@ Journal entry template:
 - `createRouteMatcher` dropped; resource-based auth. (D-07)
 - Clock/date fixes; build fix; AI-tool skill folders (`.claude/skills`, `.windsurf/skills`) removed from the repo.
 
-**Commits:** `48fd3a1` · `4392efb` · `a075178` · `a2e25b5` · `92fbd07` · `68da59a` · `30c6c5a` · `b6e8a8c` · `7b47c72` · `fa3ac1c` · `8491c3c` (2026-11-25).
+**Commits:** `8a7874b` · `8c22d4a` · `bbc61ca` · `c055b5f` · `799dc81` · `e496929` · `5769336` · `01dbd47` · `cd8623b` · `ba0d508` · `8b58450` (2026-11-25).
 
 ### 2026-10-17 to 2026-10-19: first build
 
@@ -619,11 +631,23 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_69 commits, last `4c4cafb` on 2026-12-28._
+_70 commits, last `6d7ff1f` on 2026-12-29._
+
+### 2026-12-29
+
+- **`6d7ff1f`** fixxed app download popup _(bugholic, 00:16)_
+  <details><summary>4 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/STAR.md`
+  - modified: `src/components/app-download-prompt.tsx`
+
+  </details>
 
 ### 2026-12-28
 
-- **`4c4cafb`** updated docs _(bugholic, 21:18)_
+- **`d6ace3f`** updated docs _(bugholic, 21:18)_
   <details><summary>3 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -632,7 +656,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`22baee2`** fixed loading animation _(bugholic, 21:11)_
+- **`e9eab57`** fixed loading animation _(bugholic, 21:11)_
   <details><summary>13 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -651,7 +675,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`5dc88d9`** updated logo, fixed user routes added notification routes _(bugholic, 20:56)_
+- **`0e2d8db`** updated logo, fixed user routes added notification routes _(bugholic, 20:56)_
   <details><summary>40 files</summary>
 
   - modified: `docs/ARCHITECTURE.md`
@@ -697,7 +721,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`1965676`** fixed roles bug _(bugholic, 19:02)_
+- **`0dab2a6`** fixed roles bug _(bugholic, 19:02)_
   > The manager role was needed to assign manully fixed.
   >
   > Now user get manager role as the user selected as reporting manager
@@ -720,7 +744,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`a829a6c`** fixed org dropdown section, FIxed the calendar of attendance _(bugholic, 11:01)_
+- **`82982ec`** fixed org dropdown section, FIxed the calendar of attendance _(bugholic, 11:01)_
   > fixed the upload button
   <details><summary>9 files</summary>
 
@@ -738,7 +762,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-24
 
-- **`cfdedf0`** added activity logs _(bugholic, 12:36)_
+- **`8cdb6be`** added activity logs _(bugholic, 12:36)_
   <details><summary>81 files</summary>
 
   - `docs/`: 6 modified
@@ -752,7 +776,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`c1ea7bf`** fixed data caching for UX _(bugholic, 00:34)_
+- **`31473fa`** fixed data caching for UX _(bugholic, 00:34)_
   <details><summary>24 files</summary>
 
   - modified: `docs/ARCHITECTURE.md`
@@ -784,7 +808,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-23
 
-- **`f56aeb3`** added animations for loading _(bugholic, 23:43)_
+- **`4d2ecc1`** added animations for loading _(bugholic, 23:43)_
   <details><summary>7 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -797,7 +821,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`996360e`** fixed design _(bugholic, 23:37)_
+- **`c79a673`** fixed design _(bugholic, 23:37)_
   <details><summary>2 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -805,7 +829,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`537be81`** fixed platform delete restrictions _(bugholic, 23:27)_
+- **`33dd4f4`** fixed platform delete restrictions _(bugholic, 23:27)_
   <details><summary>7 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -818,7 +842,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`08b956f`** Removed clerk related ode and added platform leverl code modifications _(bugholic, 23:05)_
+- **`6607a7b`** Removed clerk related ode and added platform leverl code modifications _(bugholic, 23:05)_
   <details><summary>38 files</summary>
 
   - modified: `docs/ARCHITECTURE.md`
@@ -862,7 +886,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`09901b1`** fixed _(bugholic, 22:38)_
+- **`dbc145d`** fixed _(bugholic, 22:38)_
   <details><summary>3 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -871,12 +895,12 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`87d8d44`** Merge pull request #2 from bugholic/migrate-login _(Aayush Vishwakarma, 22:29, merge)_
+- **`ad5c32c`** Merge pull request #2 from bugholic/migrate-login _(Aayush Vishwakarma, 22:29, merge)_
   > Migrate login
 
-- **`333fc50`** Merge branch 'main' into migrate-login _(Aayush Vishwakarma, 22:28, merge)_
+- **`b03114a`** Merge branch 'main' into migrate-login _(Aayush Vishwakarma, 22:28, merge)_
 
-- **`869c6b6`** migratioon and docs _(bugholic, 22:27)_
+- **`cea0424`** migratioon and docs _(bugholic, 22:27)_
   <details><summary>5 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -887,7 +911,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`a79c23e`** migrated from clerk to betterauth _(bugholic, 19:03)_
+- **`e7193c4`** migrated from clerk to betterauth _(bugholic, 19:03)_
   <details><summary>116 files</summary>
 
   - `(root)`: 2 modified
@@ -906,7 +930,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-22
 
-- **`3355514`** Move About card to bottom of Organization management _(bugholic, 20:09)_
+- **`1ff7a93`** Move About card to bottom of Organization management _(bugholic, 20:09)_
   > Why: The About section should appear after all organization settings.
   >
   > How: Passed the settings cards as children of OrgProfileForm and rendered them before the About card.
@@ -918,7 +942,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`edf1c4f`** Split settings into Configure PeoplesHub and Organization management _(bugholic, 20:05)_
+- **`dcfd18b`** Split settings into Configure PeoplesHub and Organization management _(bugholic, 20:05)_
   > Why: The Structure & branding settings page and Organization management page overlapped and mixed app configuration with organization settings.
   >
   > How: Moved app-level cards (Google Calendar, email notifications, email events, AI assistant) to /configure-peopleshub; moved organization cards (banner, time zone, weekly off, year cycle, departments, designations) into /organization-management; updated nav, plan module, permission labels, and added a /settings redirect.
@@ -947,7 +971,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`d5ba5a0`** Let org admins choose which actions send email _(bugholic, 19:39)_
+- **`7c971d7`** Let org admins choose which actions send email _(bugholic, 19:39)_
   <details><summary>13 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -966,7 +990,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`e813b98`** Auto-logout sessions 6h after shift end from check-in location _(bugholic, 19:24)_
+- **`d7c2068`** Auto-logout sessions 6h after shift end from check-in location _(bugholic, 19:24)_
   > Why: employees who forget to check out stayed on the clock until the daily 16h auto-close; the team wants a 6-hour grace after shift end, a tagged record, and a check-out that uses the check-in location only.
   >
   > How: new autoLogoutAfterShift() job closes open sessions at shift end + 6h (copies check-in coordinates/mode, raises no remote request), sets AttendanceLog.autoLogout + autoClosed, notifies ATTENDANCE_AUTO_LOGGED_OUT; wired to every-5-min /api/cron/attendance-logout via GitHub Actions and the daily job; web monthly log shows Auto-logout; regularization/admin edit clear the tag; migration 20261225000000_attendance_auto_logout; OpenAPI + DEVLOG D-38 updated.
@@ -993,7 +1017,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-21
 
-- **`b99d33a`** updated remote request fix _(bugholic, 23:35)_
+- **`5be10e2`** updated remote request fix _(bugholic, 23:35)_
   <details><summary>5 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -1004,7 +1028,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`b3356a9`** added policies section _(bugholic, 23:27)_
+- **`608e97b`** added policies section _(bugholic, 23:27)_
   <details><summary>17 files</summary>
 
   - modified: `docs/DEVLOG.md`
@@ -1027,7 +1051,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`536479b`** Remove check-in/out from MCP; assistant self-service is leave only _(bugholic, 16:34)_
+- **`ffe54e3`** Remove check-in/out from MCP; assistant self-service is leave only _(bugholic, 16:34)_
   > Why: an assistant can't supply a trustworthy device location. Tool
   > arguments come from the model, which has no GPS, and claude.ai calls
   > /api/mcp from Anthropic's servers, so an assistant punch could only be
@@ -1057,10 +1081,10 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`783fb07`** Merge pull request #1 from bugholic/docs/devlog _(Aayush Vishwakarma, 16:18, merge)_
+- **`16d0c8b`** Merge pull request #1 from bugholic/docs/devlog _(Aayush Vishwakarma, 16:18, merge)_
   > Docs/devlog
 
-- **`7026599`** added new roles configuration for connectors, _(bugholic, 16:14)_
+- **`987f1c7`** added new roles configuration for connectors, _(bugholic, 16:14)_
   > So users can update the preconfigured roles.
   >
   > new roles can still created with the custom permissions
@@ -1086,7 +1110,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`2619dc3`** Add docs/DEVLOG.md: developer log with decisions, daily journal and commit ledger _(bugholic, 15:39)_
+- **`a897d11`** Add docs/DEVLOG.md: developer log with decisions, daily journal and commit ledger _(bugholic, 15:39)_
   > Why: decisions and the reasons behind them were spread across TODO.md,
   > CHECKPOINT.md, MCP.md and terse commit messages ("fixed design"), so a new
   > developer couldn't see why the code is shaped the way it is.
@@ -1114,7 +1138,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`21862a6`** added mcp for employees _(bugholic, 15:32)_
+- **`7f51dda`** added mcp for employees _(bugholic, 15:32)_
   <details><summary>9 files</summary>
 
   - modified: `docs/MCP.md`
@@ -1129,14 +1153,14 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`5f99973`** merged invite and add existing user into add a member card _(bugholic, 15:22)_
+- **`b6e5b67`** merged invite and add existing user into add a member card _(bugholic, 15:22)_
   <details><summary>1 file</summary>
 
   - modified: `src/app/(app)/organization/add-member.tsx`
 
   </details>
 
-- **`f95a2b8`** added Feature: _(bugholic, 15:09)_
+- **`5e0625a`** added Feature: _(bugholic, 15:09)_
   > To use month cycle customizable
   <details><summary>25 files</summary>
 
@@ -1168,7 +1192,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`133310c`** fixed ui , added leaves MCP _(bugholic, 13:17)_
+- **`86da280`** fixed ui , added leaves MCP _(bugholic, 13:17)_
   <details><summary>8 files</summary>
 
   - modified: `docs/MCP.md`
@@ -1182,7 +1206,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`9db45d7`** fixed design _(bugholic, 12:06)_
+- **`3620f32`** fixed design _(bugholic, 12:06)_
   <details><summary>11 files</summary>
 
   - modified: `docs/MOBILE-HANDOFF.md`
@@ -1201,7 +1225,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-20
 
-- **`a127a36`** fixed logout messages _(bugholic, 10:48)_
+- **`71159c9`** fixed logout messages _(bugholic, 10:48)_
   <details><summary>9 files</summary>
 
   - modified: `docs/MOBILE-HANDOFF.md`
@@ -1218,9 +1242,9 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-17
 
-- **`8bd01ca`** Merge feat/offline-punch-idempotency: client punch id + timestamp for offline sync _(bugholic, 01:02, merge)_
+- **`7ad6982`** Merge feat/offline-punch-idempotency: client punch id + timestamp for offline sync _(bugholic, 01:02, merge)_
 
-- **`51267c2`** Accept client punch id and timestamp on check-in/out for offline sync _(bugholic, 01:00)_
+- **`8fc3d36`** Accept client punch id and timestamp on check-in/out for offline sync _(bugholic, 01:00)_
   > Adds checkInClientId/checkOutClientId (unique) to AttendanceSession so a
   > replayed punch is idempotent, and an optional occurredAt that is clamped
   > (no future beyond 5 min skew, max 48h old) and ordered against the day's
@@ -1237,7 +1261,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`a034e4d`** Added user invite and database migrated _(bugholic, 00:07)_
+- **`14b41cd`** Added user invite and database migrated _(bugholic, 00:07)_
   <details><summary>21 files</summary>
 
   - modified: `package-lock.json`
@@ -1264,7 +1288,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`cdaff80`** added new database, Added user invite _(bugholic, 00:06)_
+- **`57d5161`** added new database, Added user invite _(bugholic, 00:06)_
   <details><summary>1 file</summary>
 
   - deleted: `neon.ts`
@@ -1273,7 +1297,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-16
 
-- **`abc90f2`** Move shift-reminders cron to GitHub Actions (Vercel Hobby allows daily crons only) _(bugholic, 12:32)_
+- **`4be71f6`** Move shift-reminders cron to GitHub Actions (Vercel Hobby allows daily crons only) _(bugholic, 12:32)_
   <details><summary>2 files</summary>
 
   - added: `.github/workflows/shift-reminders.yml`
@@ -1281,7 +1305,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`31844f1`** Added L1 to L2 Emp visibility, Added all employee in emp tab _(bugholic, 12:25)_
+- **`c7fb262`** Added L1 to L2 Emp visibility, Added all employee in emp tab _(bugholic, 12:25)_
   <details><summary>9 files</summary>
 
   - added: `.mcp.json`
@@ -1298,7 +1322,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-15
 
-- **`2e4722e`** fixed design _(bugholic, 19:07)_
+- **`e438ef8`** fixed design _(bugholic, 19:07)_
   <details><summary>4 files</summary>
 
   - modified: `src/app/(app)/attendance/page.tsx`
@@ -1308,7 +1332,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`584cef6`** fixed design card _(bugholic, 18:54)_
+- **`e7bab67`** fixed design card _(bugholic, 18:54)_
   <details><summary>8 files</summary>
 
   - modified: `openapi/peoplehub.yaml`
@@ -1322,7 +1346,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`2fcb4a1`** fixed organizations _(bugholic, 18:43)_
+- **`8730ccc`** fixed organizations _(bugholic, 18:43)_
   <details><summary>9 files</summary>
 
   - added: `src/app/(app)/organization-management/layout.tsx`
@@ -1337,7 +1361,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`fe073ca`** fixed name _(bugholic, 18:12)_
+- **`27fee47`** fixed name _(bugholic, 18:12)_
   <details><summary>11 files</summary>
 
   - modified: `CHECKPOINT.md`
@@ -1354,7 +1378,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`045adb8`** fixed design and data refresh on page change _(bugholic, 18:08)_
+- **`0ebb94d`** fixed design and data refresh on page change _(bugholic, 18:08)_
   <details><summary>31 files</summary>
 
   - added: `prisma/migrations/20261215130000_org_email_domain/migration.sql`
@@ -1391,7 +1415,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`88aa243`** fixed many changes _(bugholic, 17:09)_
+- **`ae67c9b`** fixed many changes _(bugholic, 17:09)_
   <details><summary>37 files</summary>
 
   - added: `prisma/migrations/20261215120000_platform_subscriptions/migration.sql`
@@ -1434,7 +1458,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`258229e`** Add org-wide Google Calendar switch to Settings _(bugholic, 02:30)_
+- **`4552ac0`** Add org-wide Google Calendar switch to Settings _(bugholic, 02:30)_
   > New Organization.calendarEnabled (default true, migration
   > 20261215000000_org_calendar_enabled), exposed on GET/PATCH /api/organization
   > and the update_organization_settings MCP tool. A CalendarSetting card on the
@@ -1465,7 +1489,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`f66672f`** Ask for Google access again when Clerk can't return a calendar token _(bugholic, 02:24)_
+- **`0cfc539`** Ask for Google access again when Clerk can't return a calendar token _(bugholic, 02:24)_
   > calendarFeed() turned every thrown error into status "error", so a 4xx
   > ClerkAPIResponseError from getUserOauthAccessToken (expired/revoked grant,
   > missing refresh token) left the card on a Retry button that could never
@@ -1478,7 +1502,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`ebc543c`** Fix banner upload 413s and show clear upload errors _(bugholic, 02:17)_
+- **`6f847e8`** Fix banner upload 413s and show clear upload errors _(bugholic, 02:17)_
   > Vercel rejects function bodies over 4.5 MB with a plain-text 413 before
   > the route runs, but MAX_BANNER_BYTES allowed 5 MB, so 4.5-5 MB files
   > failed with only "Upload failed (413)".
@@ -1502,7 +1526,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-14
 
-- **`a5df157`** Log why /api/mcp rejects a token _(bugholic, 13:30)_
+- **`a7796e4`** Log why /api/mcp rejects a token _(bugholic, 13:30)_
   > clerkInstrumentHandler onAuthFailure now logs the failure reason and
   > Clerk's verification code/message (never the token) for every refused
   > request except the client's first unauthenticated one, so a failed
@@ -1513,7 +1537,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`37ef325`** Add MCP connection guide to Settings, gated by org.mcp permission _(bugholic, 13:11)_
+- **`efdf5c8`** Add MCP connection guide to Settings, gated by org.mcp permission _(bugholic, 13:11)_
   > - Settings: AI assistant connection card moved next to Email notifications
   >   and expanded into a per-client guide (Claude, Claude Code, ChatGPT,
   >   Cursor, VS Code, other), with access notes and troubleshooting.
@@ -1535,7 +1559,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`e2e6ea8`** added email sender tasks _(bugholic, 12:50)_
+- **`e9c4e45`** added email sender tasks _(bugholic, 12:50)_
   <details><summary>18 files</summary>
 
   - modified: `docs/MOBILE-HANDOFF.md`
@@ -1561,7 +1585,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-13
 
-- **`a73d159`** fixed mobile UI nd other features _(bugholic, 18:48)_
+- **`950a48d`** fixed mobile UI nd other features _(bugholic, 18:48)_
   <details><summary>50 files</summary>
 
   - `(root)`: 2 modified
@@ -1577,7 +1601,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-12-02
 
-- **`778afce`** Added edit detail and logo _(bugholic, 18:45)_
+- **`bf4643c`** Added edit detail and logo _(bugholic, 18:45)_
   <details><summary>8 files</summary>
 
   - modified: `docs/MOBILE-HANDOFF.md`
@@ -1593,7 +1617,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-11-26
 
-- **`8526848`** HRMS gap work: leave, attendance, notifications, profile (T1-T18, T20-T21) _(bugholic, 18:03)_
+- **`5d2ba20`** HRMS gap work: leave, attendance, notifications, profile (T1-T18, T20-T21) _(bugholic, 18:03)_
   > - Leave: balance adjustments, combined/grouped requests, preview, return-early/revoke, approvals + reminders
   > - Attendance: shifts, time zones, custom week-off, auto-close/missing-attendance jobs, admin edit + CSV import
   > - Notifications: in-app bell, events, daily cron (vercel.json)
@@ -1614,7 +1638,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`1d8b200`** added other HRMS stuff _(bugholic, 03:02)_
+- **`2816a8f`** added other HRMS stuff _(bugholic, 03:02)_
   <details><summary>73 files</summary>
 
   - `docs/`: 2 added
@@ -1629,7 +1653,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-11-25
 
-- **`8491c3c`** deleted claude files _(bugholic, 10:51)_
+- **`8b58450`** deleted claude files _(bugholic, 10:51)_
   <details><summary>72 files</summary>
 
   - `.windsurf/skills/`: 71 deleted
@@ -1639,7 +1663,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
 ### 2026-11-24
 
-- **`fa3ac1c`** fixed build _(bugholic, 15:35)_
+- **`ba0d508`** fixed build _(bugholic, 15:35)_
   <details><summary>72 files</summary>
 
   - `.claude/skills/`: 71 deleted
@@ -1647,7 +1671,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`7b47c72`** fixed clock _(bugholic, 02:02)_
+- **`cd8623b`** fixed clock _(bugholic, 02:02)_
   <details><summary>5 files</summary>
 
   - modified: `src/app/(app)/dashboard/page.tsx`
@@ -1658,7 +1682,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`b6e8a8c`** Drop deprecated createRouteMatcher; resource-based auth _(bugholic, 01:52)_
+- **`01dbd47`** Drop deprecated createRouteMatcher; resource-based auth _(bugholic, 01:52)_
   > Why: Clerk deprecates createRouteMatcher (path-matching auth in middleware can
   > diverge from how Next routes requests). Warnings appeared on every dev start.
   >
@@ -1675,7 +1699,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`30c6c5a`** Employee profile photos on Neon Object Storage _(bugholic, 01:49)_
+- **`5769336`** Employee profile photos on Neon Object Storage _(bugholic, 01:49)_
   > Why: wire the Object Storage service (bucket "assets" in neon.ts) into the app;
   > Employee.photoUrl existed but nothing populated it.
   >
@@ -1706,7 +1730,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`68da59a`** Add Neon project config (neon.ts) and @neon packages _(bugholic, 01:44)_
+- **`e496929`** Add Neon project config (neon.ts) and @neon packages _(bugholic, 01:44)_
   > Why: set the app up on Neon (project hidden-lake-02058543, branch production).
   >
   > How: `neon init` added neon.ts (private "assets" bucket), @neon/config and
@@ -1723,7 +1747,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`92fbd07`** Auto-generate employee codes: first two letters of org + serial _(bugholic, 01:33)_
+- **`799dc81`** Auto-generate employee codes: first two letters of org + serial _(bugholic, 01:33)_
   > Why: employee codes were typed by hand (or EMP### in provisioning); each
   > organization should get its own predictable sequence, e.g. AC001.
   >
@@ -1752,7 +1776,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`a2e25b5`** Add "Add existing user" to organization admin page _(bugholic, 01:30)_
+- **`c055b5f`** Add "Add existing user" to organization admin page _(bugholic, 01:30)_
   > Why: the Clerk instance doesn't support email invitations, so admins need a
   > way to add people who already have an account without sending an email.
   >
@@ -1770,7 +1794,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`a075178`** Multi-tenant organizations via Clerk Organizations _(bugholic, 01:14)_
+- **`bbc61ca`** Multi-tenant organizations via Clerk Organizations _(bugholic, 01:14)_
   > Why: let separate companies use PeopleHub with fully isolated data, each
   > managing its own departments, designations, locations and people. Roles come
   > from Clerk org roles; existing local data was wiped (dev DB reset).
@@ -1828,7 +1852,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`4392efb`** Replace custom JWT auth with Clerk _(bugholic, 00:52)_
+- **`8c22d4a`** Replace custom JWT auth with Clerk _(bugholic, 00:52)_
   > Why: move authentication to Clerk instead of the hand-rolled jose/bcrypt
   > session cookie. Users start fresh in Clerk (no hash import).
   >
@@ -1858,7 +1882,7 @@ _69 commits, last `4c4cafb` on 2026-12-28._
 
   </details>
 
-- **`48fd3a1`** Upgrade Next.js 16.4.2 -> 16.4.6 (security advisory) _(bugholic, 00:36)_
+- **`8a7874b`** Upgrade Next.js 16.4.2 -> 16.4.6 (security advisory) _(bugholic, 00:36)_
   > Why: 16.4.2 is affected by a published security advisory; 16.4.6 is the
   > patched same-major release, so no codemod or migration guide applies.
   >
