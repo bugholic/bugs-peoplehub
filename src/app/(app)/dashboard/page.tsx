@@ -395,19 +395,6 @@ export default function DashboardPage() {
           className="lg:col-span-2"
         />
 
-        {ANDROID_APK_URL && (
-          <Card>
-            <CardTitle>Mobile app</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Install PeopleHub on Android to check in, apply for leave and approve on the go.
-            </p>
-            <Button asChild className="mt-4 w-full">
-              <a href={ANDROID_APK_URL} target="_blank" rel="noopener noreferrer">
-                Download Android APK
-              </a>
-            </Button>
-          </Card>
-        )}
       </div>
     </div>
   );
