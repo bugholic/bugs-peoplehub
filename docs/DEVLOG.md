@@ -138,10 +138,32 @@ Journal entry template:
 | D-69 | 2026-12-30 | **Events combines computed celebrations with stored announcements.** Birthdays (`EmployeeProfile.dateOfBirth`) and work anniversaries (`Employee.joinDate`, completed years > 0) are computed per requested `YYYY-MM` with Feb 29 clamped to Feb 28 in non-leap years; announcements are `Announcement` rows that must carry an `EventTag`. Default tags (`BIRTHDAY`, `ANNIVERSARY`, `GENERAL`) are seeded once per organization via `Organization.eventTagsSeeded` and keep their `systemKey` after a rename; tags can be added, renamed and deleted, but deleting one in use returns 409 `TAG_IN_USE`. Posting and tag management need the new `events.post` permission; reading the page is open to every member and Events is not a plan module. A daily `EVENT_REMINDER` digest goes to every holder of `events.post` (one per recipient per 20 hours). | The owner asked for birthdays, work anniversaries, permission-gated announcements with editable/deletable/addable tags and reminders. Computed celebrations follow profile edits immediately and need no rows; a stable key keeps automatic-event labels tied to renamed defaults, mandatory tags avoid untagged announcements, and guarding in-use tags keeps the rule consistent. Rejected: storing celebration rows (stale on profile edits), gating the module in plans (events are basic company communication), and a hard-coded tag list (the owner asked for editable tags). Tradeoff: deleting every tag makes posting impossible until one is added. | `prisma/schema.prisma`, `prisma/migrations/20261230000000_events`, `src/lib/events.ts`, `src/lib/events-catalog.ts`, `src/lib/jobs/event-reminders.ts`, `src/lib/permissions.ts`, `src/app/api/events/`, `src/app/(app)/events/page.tsx` |
 | D-70 | 2026-12-30 | **The expanded sidebar has no PeopleHub logo row; the mark appears only in the collapsed icon rail.** The logo `SidebarMenuItem` is `hidden group-data-[collapsible=icon]:block`, so the expanded header starts with `OrgSwitcher`. The wordmark is corrected to "PeopleHub" in `Logo` and `LogoSplash`. | User asked to stop the PeopleHub logo staying pinned at the top of the web sidebar and taking extra height. Hiding it while expanded frees the 56px row and the 8px header gap; keeping the mark in the icon rail preserves brand and a home link when labels are hidden. Rejected: scrolling header with content (still occupies space at the top), only shrinking it. Tradeoff: expanded web and mobile drawer sidebars have no logo; auth and loading screens keep it. | `src/components/nav-sidebar.tsx`, `src/components/logo-splash.tsx` |
 | D-71 | 2026-12-30 | **The web Events page is one social-style feed, not grouped cards.** `buildEventFeed()` merges birthdays, work anniversaries and announcements, newest first. Celebrations become posts on the day itself, so upcoming ones are not listed. It loads 3 months at a time, up to 12. Amends the web layout of D-69; the API is unchanged. | The user wants the page to read like social media posts, without groups. Future-dated posts at the top of a newest-first feed would hide current ones. Merging in the client keeps `GET /api/events` as the mobile app uses it. Tradeoffs: no view of upcoming birthdays on the web, and one request per month loaded. Mobile follows the same design. | `src/lib/event-feed.ts`, `src/app/(app)/events/` |
+| D-72 | 2026-12-30 | **Combining leave types is a mode the employee can always choose, not only a fix for a short balance.** "Combine leave types" shows whenever the organization has two or more active types; opening it hides the Leave type and Duration fields, and the rows survive date changes. | Users want to mix types (e.g. a Work From Home type and casual leave) even when one type covers the dates. The API already took any valid split, so only the form changed. Tradeoffs: after a date change the employee corrects the day counts, because re-splitting would overwrite what they typed; the API limits stay (each type once, whole days, 2 to 5 types). | `src/lib/leave-parts.ts`, `src/app/(app)/leave/page.tsx` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-30: "Combine leave types" is always available
+
+**Changed**
+- `ApplyTab` in `/leave` rendered "Combine leave types" only when `!preview.covered` (the chosen type's balance fell short) → it shows whenever there are two or more leave types. The amber "Not enough …" message still appears in the same box when the balance is short.
+- The preview effect called `setParts(null)` on every type or date change, which closed the breakdown → the rows are kept, and "N of M days" turns red until they add up.
+- While combining, the Leave type and Duration fields are hidden and `dayPart` is set to `FULL`. Dates with fewer working days than rows get an explanation.
+- The prefill moved from the click handler to `initialParts()`. When one type covers the dates it gives that type all but the last day and the next type with a balance one day.
+- No API, schema or permission change: `POST /api/leave/requests` with `parts` already accepted this.
+
+**Decisions:** D-72
+
+**Key files:** `src/lib/leave-parts.ts`, `src/app/(app)/leave/page.tsx`, `src/lib/__tests__/leave-parts.test.ts`
+
+**Commits:** not committed yet
+
+**Verified:** typecheck and lint clean; 231 tests pass, 148 DB-gated skipped. The page was driven in headless Chrome with mocked API data (one day, half day, date change, 2 casual + 3 work from home and its POST body, short balance, back to one type). Not checked signed in or against the real API.
+
+**Mobile:** `../mobile` has the same change in `leave/apply.tsx` and `src/lib/leave.ts`. Typecheck and lint clean, and the `initialParts` tests pass against its copy. Not run on a device.
+
+**Follow-ups:** work from home can only be combined where the organization has a leave type for it (Leave → Admin); it isn't one of the default types.
 
 ### 2026-12-30: Events page is a social-style feed
 
@@ -723,9 +745,17 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_72 commits, last `9a93ad2` on 2026-12-30._
+_73 commits, last `df66c2e` on 2026-12-30._
 
 ### 2026-12-30
+
+- **`df66c2e`** removed download app component _(bugholic, 15:02)_
+  <details><summary>2 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `src/app/(app)/dashboard/page.tsx`
+
+  </details>
 
 - **`9a93ad2`** Added events page, Updated MCP settings, FIxed UI _(bugholic, 14:47)_
   <details><summary>46 files</summary>

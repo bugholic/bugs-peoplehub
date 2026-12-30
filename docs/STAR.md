@@ -97,3 +97,10 @@
 - **Task:** show everything as one stream of posts without changing the API, which the mobile app also uses.
 - **Action:** wrote a pure `buildEventFeed()` that merges computed celebrations and stored announcements by day in the viewer's time zone, and holds back older announcements until their months are loaded so new pages don't insert posts higher up. Rebuilt the page around it, with in-place editing and a tag dialog. Left out upcoming celebrations, because future dates would sit above current posts.
 - **Result:** 6 new tests pass, 225 in total, with typecheck and lint clean. Checked in headless Chrome with mocked data only, not signed in or deployed. Upcoming birthdays are no longer visible on the web.
+
+## 2026-12-30: Combining leave types made an explicit choice
+
+- **Situation:** one request could already be split across leave types, but the button appeared only when the chosen type's balance was short, so nobody could mix types by choice.
+- **Task:** let employees combine types whenever they want, such as work from home and casual leave, without changing the API.
+- **Action:** found that only the form's `!preview.covered` check hid it. Showed the button for any organization with two or more types, stopped the preview effect from clearing the split on date changes, and moved the prefill into a pure `initialParts()`.
+- **Result:** 6 new tests pass, 231 in total, with typecheck and lint clean. Checked in headless Chrome with mocked data only, not signed in or deployed.

@@ -8,6 +8,7 @@ import { CheckIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDate, parseIsoDate, todayIso } from "@/lib/dates";
 import { cycleLabel, cycleYearOf } from "@/lib/year-cycle";
+import { MAX_PARTS, MIN_PARTS, initialParts, partsTotal, type PartDraft } from "@/lib/leave-parts";
 
 type LeaveType = {
   id: string;
@@ -258,7 +259,6 @@ type Preview = {
     available: number | null;
   }[];
 };
-type PartDraft = { leaveTypeId: string; days: string };
 
 function ApplyTab({ onChange }: { onChange: () => void }) {
   const [types, setTypes] = useState<LeaveType[]>([]);
@@ -270,7 +270,7 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
     reason: "",
   });
   const [preview, setPreview] = useState<Preview | null>(null);
-  // Combined leave breakdown; null = a single-type request.
+  // Combined leave breakdown; null = a single-type request. Kept when the dates change.
   const [parts, setParts] = useState<PartDraft[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -284,7 +284,7 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
   }, []);
 
   // Working days and balance for the current selection; when the chosen type doesn't cover
-  // it, the server suggests a combined split, which prefills the breakdown.
+  // it, the server suggests a combined split, which prefills the breakdown when it's opened.
   useEffect(() => {
     const { leaveTypeId, fromDate, toDate, dayPart } = form;
     if (!leaveTypeId || !fromDate || !toDate || toDate < fromDate) {
@@ -301,12 +301,7 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
         dayPart,
       });
       apiFetch<Preview>(`/api/leave/requests/preview?${qs}`)
-        .then((p) => {
-          if (!live) return;
-          setPreview(p);
-          // Dates or type changed: the old breakdown no longer fits.
-          setParts(null);
-        })
+        .then((p) => live && setPreview(p))
         .catch(() => live && setPreview(null));
     }, 250);
     return () => {
@@ -317,8 +312,12 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
 
   const selectedType = types.find((t) => t.id === form.leaveTypeId);
   const nameOf = (id: string) => preview?.balances.find((b) => b.leaveTypeId === id)?.name ?? types.find((t) => t.id === id)?.name ?? "";
-  const partsTotal = parts?.reduce((n, x) => n + (Number(x.days) || 0), 0) ?? 0;
-  const partsMismatch = !!parts && !!preview && partsTotal !== preview.days;
+  const total = partsTotal(parts ?? []);
+  const partsMismatch = !!parts && !!preview && total !== preview.days;
+  const notCovered = !!preview && !preview.covered && form.dayPart === "FULL";
+  // Types to split across, with what's left of each; no balances until a preview has loaded.
+  const splitTypes: { leaveTypeId: string; name: string; available?: number | null }[] =
+    preview?.balances ?? types.map((t) => ({ leaveTypeId: t.id, name: t.name }));
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -353,32 +352,40 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
   }
 
   const setPart = (i: number, patch: Partial<PartDraft>) => setParts((ps) => ps && ps.map((x, k) => (k === i ? { ...x, ...patch } : x)));
-  const unusedTypes = preview?.balances.filter((b) => !parts?.some((x) => x.leaveTypeId === b.leaveTypeId)) ?? [];
+  const unusedTypes = splitTypes.filter((b) => !parts?.some((x) => x.leaveTypeId === b.leaveTypeId));
+
+  function startCombining() {
+    setParts(initialParts(preview, form.leaveTypeId, types.map((t) => t.id)));
+    // Combined leave is full days only.
+    setForm((f) => ({ ...f, dayPart: "FULL" }));
+  }
 
   return (
     <Card className="max-w-xl">
       <CardTitle>New leave request</CardTitle>
       <form onSubmit={onSubmit} className="flex flex-col gap-5">
-        <Field label="Leave type">
-          <Select
-            required
-            value={form.leaveTypeId}
-            onChange={(e) => {
-              const t = types.find((x) => x.id === e.target.value);
-              setForm((f) => ({
-                ...f,
-                leaveTypeId: e.target.value,
-                dayPart: t?.allowHalfDay ? f.dayPart : "FULL",
-              }));
-            }}
-          >
-            {types.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {!parts && (
+          <Field label="Leave type">
+            <Select
+              required
+              value={form.leaveTypeId}
+              onChange={(e) => {
+                const t = types.find((x) => x.id === e.target.value);
+                setForm((f) => ({
+                  ...f,
+                  leaveTypeId: e.target.value,
+                  dayPart: t?.allowHalfDay ? f.dayPart : "FULL",
+                }));
+              }}
+            >
+              {types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-4">
           <Field label="From">
             <Input type="date" required value={form.fromDate} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
@@ -387,119 +394,110 @@ function ApplyTab({ onChange }: { onChange: () => void }) {
             <Input type="date" required value={form.toDate} onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))} />
           </Field>
         </div>
-        <Field label="Duration">
-          <Select value={form.dayPart} onChange={(e) => setForm((f) => ({ ...f, dayPart: e.target.value }))}>
-            <option value="FULL">Full day(s)</option>
-            {selectedType?.allowHalfDay && (
-              <>
-                <option value="FIRST_HALF">First half (single day)</option>
-                <option value="SECOND_HALF">Second half (single day)</option>
-              </>
-            )}
-          </Select>
-        </Field>
+        {!parts && (
+          <Field label="Duration">
+            <Select value={form.dayPart} onChange={(e) => setForm((f) => ({ ...f, dayPart: e.target.value }))}>
+              <option value="FULL">Full day(s)</option>
+              {selectedType?.allowHalfDay && (
+                <>
+                  <option value="FIRST_HALF">First half (single day)</option>
+                  <option value="SECOND_HALF">Second half (single day)</option>
+                </>
+              )}
+            </Select>
+          </Field>
+        )}
 
-        {preview && !preview.covered && form.dayPart === "FULL" && (
-          <div className="rounded-xl border border-amber-600/20 bg-amber-50 p-4 text-sm dark:border-amber-400/25 dark:bg-amber-400/10">
-            {!parts ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-amber-800 dark:text-amber-200">
-                  Not enough {nameOf(form.leaveTypeId)} for {dayCount(preview.days)}. Cover the rest with another leave type.
-                </p>
+        {!parts && types.length > 1 && (
+          <div
+            className={cx(
+              "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm",
+              notCovered ? "border-amber-600/20 bg-amber-50 dark:border-amber-400/25 dark:bg-amber-400/10" : "border-border bg-muted/50",
+            )}
+          >
+            <p className={cx("min-w-0 flex-1 basis-56", notCovered ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground")}>
+              {notCovered
+                ? `Not enough ${nameOf(form.leaveTypeId)} for ${dayCount(preview.days)}. Cover the rest with another leave type.`
+                : "Need more than one leave type? Split these dates in one request."}
+            </p>
+            <Button type="button" size="sm" variant="secondary" onClick={startCombining} disabled={!form.leaveTypeId}>
+              <PlusIcon size={14} />
+              Combine leave types
+            </Button>
+          </div>
+        )}
+
+        {parts && (
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/50 p-4 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-medium text-foreground">Combined leave</p>
+              <button type="button" className="text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setParts(null)}>
+                Use one type
+              </button>
+            </div>
+            <p className="-mt-2 text-[13px] text-muted-foreground">Full days, taken in this order from the start date. Your manager approves it as one request.</p>
+            {parts.map((x, i) => {
+              const bal = splitTypes.find((b) => b.leaveTypeId === x.leaveTypeId);
+              return (
+                <div key={i} className="flex items-center gap-2">
+                  <Select aria-label={`Leave type ${i + 1}`} value={x.leaveTypeId} onChange={(e) => setPart(i, { leaveTypeId: e.target.value })} className="flex-1 bg-card">
+                    {splitTypes
+                      .filter((b) => b.leaveTypeId === x.leaveTypeId || unusedTypes.includes(b))
+                      .map((b) => (
+                        <option key={b.leaveTypeId} value={b.leaveTypeId}>
+                          {b.name} {b.available === undefined ? "" : b.available === null ? "(unpaid)" : `(${b.available} left)`}
+                        </option>
+                      ))}
+                  </Select>
+                  <Input
+                    type="number"
+                    aria-label={`Days of ${bal?.name ?? "leave"}`}
+                    min={1}
+                    step={1}
+                    max={bal?.available ?? undefined}
+                    required
+                    value={x.days}
+                    onChange={(e) => setPart(i, { days: e.target.value })}
+                    className="w-20 bg-card"
+                  />
+                  <span className="text-[13px] text-muted-foreground">days</span>
+                  {parts.length > MIN_PARTS && (
+                    <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${bal?.name ?? "leave type"}`} onClick={() => setParts((ps) => ps && ps.filter((_, k) => k !== i))}>
+                      <XIcon size={14} />
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {unusedTypes.length > 0 && parts.length < MAX_PARTS ? (
                 <Button
                   type="button"
                   size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    if (preview.suggestion && preview.suggestion.parts.length > 1) {
-                      return setParts(preview.suggestion.parts.map((x) => ({ leaveTypeId: x.leaveTypeId, days: String(x.days) })));
-                    }
-                    // No suggestion (e.g. no other balance left): start from the chosen type and one more.
-                    const own = Math.max(0, Math.floor(preview.available ?? 0));
-                    const other = preview.balances.find((b) => b.leaveTypeId !== form.leaveTypeId);
-                    setParts([{ leaveTypeId: form.leaveTypeId, days: String(own) }, ...(other ? [{ leaveTypeId: other.leaveTypeId, days: String(preview.days - own) }] : [])]);
-                  }}
+                  variant="ghost"
+                  onClick={() => setParts((ps) => ps && [...ps, { leaveTypeId: unusedTypes[0].leaveTypeId, days: "" }])}
                 >
-                  Combine leave types
+                  <PlusIcon size={14} />
+                  Add type
                 </Button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="font-medium text-amber-900 dark:text-amber-100">Combined leave</p>
-                  <button type="button" className="text-[13px] text-amber-800 underline-offset-2 hover:underline dark:text-amber-200" onClick={() => setParts(null)}>
-                    Use one type
-                  </button>
-                </div>
-                <p className="-mt-2 text-[13px] text-amber-800 dark:text-amber-200">Days are taken in this order from the start date. Your manager approves it as one request.</p>
-                {parts.map((x, i) => {
-                  const bal = preview.balances.find((b) => b.leaveTypeId === x.leaveTypeId);
-                  return (
-                    <div key={i} className="flex items-center gap-2">
-                      <Select aria-label={`Leave type ${i + 1}`} value={x.leaveTypeId} onChange={(e) => setPart(i, { leaveTypeId: e.target.value })} className="flex-1 bg-card">
-                        {preview.balances
-                          .filter((b) => b.leaveTypeId === x.leaveTypeId || !parts.some((y) => y.leaveTypeId === b.leaveTypeId))
-                          .map((b) => (
-                            <option key={b.leaveTypeId} value={b.leaveTypeId}>
-                              {b.name} {b.available === null ? "(unpaid)" : `(${b.available} left)`}
-                            </option>
-                          ))}
-                      </Select>
-                      <Input
-                        type="number"
-                        aria-label={`Days of ${bal?.name ?? "leave"}`}
-                        min={1}
-                        step={1}
-                        max={bal?.available ?? undefined}
-                        required
-                        value={x.days}
-                        onChange={(e) => setPart(i, { days: e.target.value })}
-                        className="w-20 bg-card"
-                      />
-                      <span className="text-[13px] text-amber-800 dark:text-amber-200">days</span>
-                      {parts.length > 2 && (
-                        <Button type="button" size="sm" variant="ghost" aria-label="Remove" onClick={() => setParts((ps) => ps && ps.filter((_, k) => k !== i))}>
-                          <XIcon size={14} />
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  {unusedTypes.length > 0 && parts.length < 5 ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        setParts(
-                          (ps) =>
-                            ps && [
-                              ...ps,
-                              {
-                                leaveTypeId: unusedTypes[0].leaveTypeId,
-                                days: "",
-                              },
-                            ],
-                        )
-                      }
-                    >
-                      <PlusIcon size={14} />
-                      Add type
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
-                  <span className={cx("text-[13px] font-medium tabular-nums", partsMismatch ? "text-rose-700 dark:text-rose-300" : "text-amber-900 dark:text-amber-100")}>
-                    {partsTotal} of {dayCount(preview.days)}
-                  </span>
-                </div>
-                {preview.suggestion && preview.suggestion.shortfall > 0 && (
-                  <p className="text-[13px] text-rose-700 dark:text-rose-300">
-                    Your balances cover {preview.days - preview.suggestion.shortfall} of {dayCount(preview.days)}. Shorten the dates or ask HR about unpaid leave.
-                  </p>
-                )}
-              </div>
+              ) : (
+                <span />
+              )}
+              {preview && (
+                <span className={cx("text-[13px] font-medium tabular-nums", partsMismatch ? "text-rose-700 dark:text-rose-300" : "text-foreground")}>
+                  {total} of {dayCount(preview.days)}
+                </span>
+              )}
+            </div>
+            {preview && preview.days < parts.length && (
+              <p className="text-[13px] text-rose-700 dark:text-rose-300">
+                These dates have {dayCount(preview.days)} of leave. Pick at least {parts.length} working days to use {parts.length} leave types.
+              </p>
+            )}
+            {preview?.suggestion && preview.suggestion.shortfall > 0 && (
+              <p className="text-[13px] text-rose-700 dark:text-rose-300">
+                Your balances cover {preview.days - preview.suggestion.shortfall} of {dayCount(preview.days)}. Shorten the dates or ask HR about unpaid leave.
+              </p>
             )}
           </div>
         )}

@@ -33,6 +33,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, events (birt
 
 ## Changelog
 
+- 2026-12-30: "Combine leave types" is always on the leave form, so one request can mix types (e.g. work from home and casual leave) even when one balance covers the dates. The split is kept when the dates change.
 - 2026-12-30: The web Events page is a single social-style feed instead of grouped cards; posts are edited in place and tags are managed in a dialog.
 - 2026-12-30: Applied migration `20261230000000_events` to production after clearing its failed record (`P3009`) with `prisma migrate resolve --rolled-back`.
 - 2026-12-30: Fixed and made the Events migration idempotent (`20261230000000_events`): added `Organization.eventTagsSeeded` before seeding default tags and guarded tables/indexes/constraints/seed rows, so retrying after the Prisma 7.4+ partial-apply failure completes cleanly.

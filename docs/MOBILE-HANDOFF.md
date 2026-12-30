@@ -195,8 +195,9 @@ takes the first N working days). A single-type request is unchanged.
 - Approve / reject / cancel **any** part's id acts on the whole group (label "Approve all"). Cancelling approved combined leave is blocked once its first day has started.
 - Notifications already describe the group ("requested Casual + Earned").
 
-**Build.** In `leave/apply.tsx`: show "N days · X available" from preview; when not covered, a
-"Combine leave types" action that fills an editable breakdown (type picker + days per row, add/remove,
+**Build.** In `leave/apply.tsx`: show "N days · X available" from preview; whenever there are two or
+more leave types (not only when the balance is short, X14), a "Combine leave types" action that hides
+the type and duration fields, keeps its rows when the dates change, and fills an editable breakdown (type picker + days per row, add/remove,
 running "N of M days" total; submit disabled until it matches). In `(tabs)/leave.tsx`: group cards by `groupId`.
 
 
@@ -454,3 +455,4 @@ removed on 2026-12-29. Nothing to port.
 | 2026-12-28 | F4 | M4 push notifications and in-app updates; M5 team scope default for approvers; attendance log ends at today and Upcoming events is grouped by day, as on the web. Mobile updated in the same change |
 | 2026-12-28 | Attendance log layout | No API change. The mobile monthly log now uses the web's six-column table and dot stat tiles |
 | 2026-12-30 | Events + Team/work mode | M19 events APIs (`/api/events`, tags), `events.post`, `EVENT_REMINDER`, `GET /api/attendance/reports` adds `manager`, Events tab and People under More, green live Office chip and Team below punch card. Mobile updated in the same change |
+| 2026-12-30 | X14 | M8: "Combine leave types" is always offered, and its rows survive date changes. No API change. Mobile updated in the same change |
