@@ -11,6 +11,7 @@ export const ACTIVITY_CATEGORIES = [
   { key: "members", label: "Members" },
   { key: "roles", label: "Roles & permissions" },
   { key: "policies", label: "Policies" },
+  { key: "events", label: "Events" },
   { key: "access", label: "Sign-ins" },
   { key: "subscription", label: "Subscription" },
 ] as const;

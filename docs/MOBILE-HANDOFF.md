@@ -399,6 +399,18 @@ removed on 2026-12-29. Nothing to port.
 
 **Done in `mobile/`:** `Me.yearCycle` / `YearCycle` in `lib/types.ts`, `useMe().yearCycle`, `cycleLabel()` in `lib/dates.ts`; Home and Leave tabs and the sync warm-up read `/api/leave/balances` and `/api/holidays` without `year` (server default = current cycle), the Holidays screen steps from `yearCycle.year` and shows the cycle label. Not done: a `CYCLE_CHANGE` label (the app has no adjustment-history screen yet).
 
+## M19. Events and navigation changes (done in `mobile/` 2026-12-30)
+**Rule:** birthdays and work anniversaries are computed per `YYYY-MM` from active employees (Feb 29 clamps to Feb 28 in non-leap years; anniversaries only with completed years > 0). Announcements always carry one `EventTag`; holders of `events.post` can post, edit, delete and manage tags. Reading Events is open to every member and not gated by a plan module.
+
+- `GET /api/events?month=YYYY-MM` (defaults to the organization's current month) returns `{ month, birthdays, anniversaries, announcements, tags, canPost }`. `POST /api/events { title, body?, tagId }`, `PATCH/DELETE /api/events/{id}`; `GET/POST /api/events/tags`, `PATCH/DELETE /api/events/tags/{id}` (`PATCH { name }`). Posting/tag mutations need `events.post`; deleting an in-use tag returns 409 `TAG_IN_USE`, duplicate tag names (case-insensitive) return 409 `DUPLICATE`.
+- Default tags are seeded once per organization (`Organization.eventTagsSeeded`) and keep their `systemKey` (`BIRTHDAY`, `ANNIVERSARY`, `GENERAL`) after rename; `tags[].announcementCount` drives the delete guard. Mutations log `events.*` activity entries.
+- `GET /api/attendance/reports` now returns `{ members, manager }`: `manager` is the caller's active reporting manager (with this month's presence), for the Team list under the punch card. Merge and dedupe by employee id; do not expect the upward chain.
+- Mobile Home: Team sits directly below `PunchCard`; `PunchCard` uses the live geofence detection (`AppLocationProvider`) and shows a green Office chip; the late-check-in and duplicate location lines were removed.
+- Mobile tabs: Events is a bottom tab (`(tabs)/events.tsx`); People is no longer a tab (`href: null`, route `/people` kept) and is reachable from More. Link mapping: `/events` \u2192 `/events`, `/employees` \u2192 `/people`.
+- `EVENT_REMINDER` (group `Events`) is a new notification type; its link is `/events`.
+
+**Done in `mobile/`:** `EventsMonth`/event types in `lib/types.ts`, `(tabs)/events.tsx` with month bar, celebrations, announcement/tag management, `useOnlineApi` invalidating `/api/events`; tab bar/layout/More updates; sync warmup includes `/api/events?month=...`; `ReportsStatus.manager` merged into Team on Home. Requires a new app build for the store/APK (JS-only changes otherwise).
+
 ## `lib/types.ts` checklist
 
 - [ ] `AuthSession`: `permissions: string[]`, `accessRole: Ref | null`
@@ -441,3 +453,4 @@ removed on 2026-12-29. Nothing to port.
 | 2026-12-21 | X10 | MCP employee self-service tools (check in/out, apply/withdraw leave) wrap existing endpoints; no API or mobile change |
 | 2026-12-28 | F4 | M4 push notifications and in-app updates; M5 team scope default for approvers; attendance log ends at today and Upcoming events is grouped by day, as on the web. Mobile updated in the same change |
 | 2026-12-28 | Attendance log layout | No API change. The mobile monthly log now uses the web's six-column table and dot stat tiles |
+| 2026-12-30 | Events + Team/work mode | M19 events APIs (`/api/events`, tags), `events.post`, `EVENT_REMINDER`, `GET /api/attendance/reports` adds `manager`, Events tab and People under More, green live Office chip and Team below punch card. Mobile updated in the same change |

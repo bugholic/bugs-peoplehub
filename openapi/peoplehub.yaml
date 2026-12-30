@@ -13,6 +13,7 @@ tags:
   - name: Roles
   - name: Notifications
   - name: Policies
+  - name: Events
   - name: Activity
   - name: Jobs
   - name: Mobile
@@ -153,7 +154,7 @@ components:
         updatedAt: { type: string, format: date-time }
     Permission:
       type: string
-      enum: [employees.view_all, employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members, org.mcp, policies.manage]
+      enum: [employees.view_all, employees.view_inactive, employees.create, employees.edit, employees.view_sensitive, employees.edit_sensitive, employees.deactivate, leave.approve_team, leave.approve_all, leave.manage_types, leave.adjust_balances, holidays.manage, attendance.approve_team, attendance.approve_all, attendance.remote_approve, attendance.report_team, attendance.report_all, attendance.manage_locations, attendance.manage_shifts, attendance.edit, org.structure, org.members, org.mcp, policies.manage, events.post]
     AccessRole:
       type: object
       properties:
@@ -500,7 +501,7 @@ components:
       description: One cycle of the organization's year (see OrganizationSettings.yearStartMonth).
       properties:
         startMonth: { type: integer, minimum: 1, maximum: 12, example: 4 }
-        label: { type: string, example: "2026–27", description: "\"2026\" for a January start, \"2026–27\" otherwise" }
+        label: { type: string, example: "2026â€“27", description: "\"2026\" for a January start, \"2026â€“27\" otherwise" }
         from: { type: string, format: date, example: "2026-04-01" }
         to: { type: string, format: date, example: "2027-03-31" }
         current: { type: integer, example: 2026, description: "The cycle year today falls in" }
@@ -574,8 +575,8 @@ components:
       description: One action that can send an email, with whether the organization currently sends it.
       required: [type, group, label, description, enabled]
       properties:
-        type: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING] }
-        group: { type: string, enum: [Leave, Attendance, Approvals, Shifts] }
+        type: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER] }
+        group: { type: string, enum: [Leave, Attendance, Approvals, Shifts, Events] }
         label: { type: string, description: "Human wording shown on Settings -> Email" }
         description: { type: string }
         enabled: { type: boolean, description: "False = the action still creates in-app notifications but sends no email" }
@@ -596,7 +597,7 @@ components:
           maxItems: 20
           uniqueItems: true
           description: Notification types whose email is turned off; empty = every email on.
-          items: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING] }
+          items: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER] }
     OfficeLocation:
       type: object
       properties:
@@ -658,6 +659,75 @@ components:
         decisionNote: { type: string, nullable: true }
         decidedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
+    EventPerson:
+      type: object
+      required: [id, name, photoUrl, designation]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        photoUrl: { type: string, nullable: true }
+        designation: { type: string, nullable: true }
+    BirthdayEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventPerson"
+        - type: object
+          required: [kind, date]
+          properties:
+            kind: { type: string, enum: [birthday] }
+            date: { type: string, format: date, description: "Observed date: Feb 29 clamps to Feb 28 in non-leap years" }
+    AnniversaryEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventPerson"
+        - type: object
+          required: [kind, date, years]
+          properties:
+            kind: { type: string, enum: [anniversary] }
+            date: { type: string, format: date, description: "Observed date: Feb 29 clamps to Feb 28 in non-leap years" }
+            years: { type: integer, minimum: 1, description: "Completed years on that date" }
+    EventTag:
+      type: object
+      required: [id, name, systemKey, announcementCount]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        systemKey: { type: string, nullable: true, enum: [BIRTHDAY, ANNIVERSARY, GENERAL, null], description: "Stable key of a default tag; null for tags an admin added. Default tags stay linked after a rename." }
+        announcementCount: { type: integer, description: "Announcements currently using this tag; a tag in use cannot be deleted" }
+    EventAnnouncement:
+      type: object
+      required: [id, title, body, tagId, tag, author, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string, nullable: true }
+        tagId: { type: string }
+        tag:
+          type: object
+          required: [id, name, systemKey]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            systemKey: { type: string, nullable: true }
+        author: { $ref: "#/components/schemas/EventPerson" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EventsMonthResponse:
+      type: object
+      required: [month, birthdays, anniversaries, announcements, tags, canPost]
+      properties:
+        month: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$", example: "2026-12" }
+        birthdays:
+          type: array
+          items: { $ref: "#/components/schemas/BirthdayEvent" }
+        anniversaries:
+          type: array
+          items: { $ref: "#/components/schemas/AnniversaryEvent" }
+        announcements:
+          type: array
+          items: { $ref: "#/components/schemas/EventAnnouncement" }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/EventTag" }
+        canPost: { type: boolean, description: "Whether the caller holds events.post" }
   responses:
     Unauthorized:
       description: Not signed in
@@ -907,7 +977,7 @@ paths:
       summary: The organization's activity log, newest first (org admins only)
       description: "Append-only: there is no write endpoint. Pass `nextCursor` back as `cursor` with the same filters for the next page."
       parameters:
-        - { name: category, in: query, schema: { type: string, enum: [employees, leave, attendance, organization, members, roles, policies, access, subscription] } }
+        - { name: category, in: query, schema: { type: string, enum: [employees, leave, attendance, organization, members, roles, policies, events, access, subscription] } }
         - { name: source, in: query, schema: { type: string, enum: [APP, AI_ASSISTANT, SYSTEM, PLATFORM] } }
         - { name: employeeId, in: query, schema: { type: string }, description: Done by or about this employee }
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Text in the summary or a name }
@@ -938,7 +1008,7 @@ paths:
     get:
       tags: [Jobs]
       summary: Run the daily jobs for every organization (scheduler only)
-      description: "Called by Vercel Cron (vercel.json, weekdays 03:30 UTC = 09:00 IST). Requires `Authorization: Bearer <CRON_SECRET>`. Per organization, in order: approval escalation (requests waiting on a deactivated approver are re-routed; requests undecided for APPROVAL_ESCALATION_DAYS, default 3, move one level up the reporting line, finally to the HR queue), then the pending-approval digest (requests at least 12h old; nobody reminded twice within 20h), then attendance housekeeping: sessions still open 6h past the shift end are force-logged-out (at shift end + 6h, from the check-in location, flagged autoLogout), sessions still open 16h+ into a later day are closed (office: at the shift end; remote or no shift: at check-in, no time) and flagged autoClosed, and people with no check-in, leave or pending correction on their last working day get an ATTENDANCE_MISSING notification (once)."
+      description: "Called by Vercel Cron (vercel.json, weekdays 03:30 UTC = 09:00 IST). Requires `Authorization: Bearer <CRON_SECRET>`. Per organization, in order: approval escalation (requests waiting on a deactivated approver are re-routed; requests undecided for APPROVAL_ESCALATION_DAYS, default 3, move one level up the reporting line, finally to the HR queue), then the pending-approval digest (requests at least 12h old; nobody reminded twice within 20h), then attendance housekeeping: sessions still open 6h past the shift end are force-logged-out (at shift end + 6h, from the check-in location, flagged autoLogout), sessions still open 16h+ into a later day are closed (office: at the shift end; remote or no shift: at check-in, no time) and flagged autoClosed, and people with no check-in, leave or pending correction on their last working day get an ATTENDANCE_MISSING notification (once), then one digest of today's birthdays and work anniversaries to everyone holding events.post (one per recipient per 20h)."
       security: []
       parameters:
         - { name: Authorization, in: header, required: true, schema: { type: string }, description: "Bearer <CRON_SECRET>" }
@@ -965,6 +1035,7 @@ paths:
                             autoLoggedOut: { type: integer, description: "Sessions force-logged-out 6h past the shift end" }
                             autoClosed: { type: integer }
                             missing: { type: integer, description: "ATTENDANCE_MISSING notifications sent" }
+                            eventsReminded: { type: integer, description: "EVENT_REMINDER notifications sent" }
                         error: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { description: "CRON_SECRET not configured" }
@@ -1121,7 +1192,7 @@ paths:
                     properties:
                       startMonth: { type: integer, minimum: 1, maximum: 12 }
                       year: { type: integer, example: 2026 }
-                      label: { type: string, example: "2026–27" }
+                      label: { type: string, example: "2026â€“27" }
                       from: { type: string, format: date }
                       to: { type: string, format: date }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2826,3 +2897,164 @@ paths:
                   accessRoleId: { type: string, nullable: true }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/events:
+    get:
+      tags: [Events]
+      summary: Birthdays, work anniversaries, announcements and tags for a month
+      parameters:
+        - { name: month, in: query, schema: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }, description: "YYYY-MM; defaults to the current month in the organization's time zone" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventsMonthResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [Events]
+      summary: Post an announcement (needs events.post)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, tagId]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 150 }
+                body: { type: string, maxLength: 2000, nullable: true }
+                tagId: { type: string, description: "One of the organization's event tags" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventAnnouncement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/events/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Events]
+      summary: Edit an announcement (needs events.post)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 150 }
+                body: { type: string, maxLength: 2000, nullable: true }
+                tagId: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventAnnouncement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Events]
+      summary: Delete an announcement (needs events.post)
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/events/tags:
+    get:
+      tags: [Events]
+      summary: List the organization's announcement tags
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EventTag" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Events]
+      summary: Add an announcement tag (needs events.post)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventTag" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "DUPLICATE: a tag with this name already exists (case-insensitive)" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api/events/tags/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Events]
+      summary: Rename an announcement tag (needs events.post)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventTag" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "DUPLICATE: another tag already uses this name (case-insensitive)" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Events]
+      summary: Delete an announcement tag (needs events.post)
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "TAG_IN_USE: move or delete the announcements using this tag first" }

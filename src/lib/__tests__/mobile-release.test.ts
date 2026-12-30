@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("../mobile-app", () => ({ ANDROID_APK_URL: "https://github.com/o/r/releases/latest/download/peopleshub.apk" }));
+vi.mock("../mobile-app", () => ({ ANDROID_APK_URL: "https://github.com/o/r/releases/latest/download/peoplehub.apk" }));
 import { latestAndroidRelease, versionCode } from "../mobile-release";
 
 const manifest = {
   versionName: "1.0.7",
   versionCode: 10007,
-  apkUrl: "https://github.com/o/r/releases/download/android-v1.0.7/peopleshub.apk",
+  apkUrl: "https://github.com/o/r/releases/download/android-v1.0.7/peoplehub.apk",
   sha256: "a".repeat(64),
   size: 47_000_000,
 };

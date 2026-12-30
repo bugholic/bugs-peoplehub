@@ -46,7 +46,7 @@ Journal entry template:
 
 | Area | Detail |
 |---|---|
-| Product | Multi-tenant HRMS: employee directory and profiles, attendance (geofenced office or remote sessions, shifts, regularization, remote-work approval), leave (types, balances, combined leave, approvals), holidays, notifications (in-app + email), roles and permissions, platform plans, MCP server for AI assistants. |
+| Product | Multi-tenant HRMS: employee directory and profiles, attendance (geofenced office or remote sessions, shifts, regularization, remote-work approval), leave (types, balances, combined leave, approvals), holidays, events (birthdays, work anniversaries, tagged announcements), notifications (in-app + email + push), roles and permissions, platform plans, MCP server for AI assistants. |
 | Web/API repo | This repo, `github.com/bugholic/bugs-peoplehub` (branch `main`), deployed on Vercel (`bugs-peoplehub.vercel.app`). |
 | Mobile repo | `github.com/bugholic/bugs-peoplehub-app` (Expo, sibling folder `../mobile`). It follows the web app; what it must mirror is in [`MOBILE-HANDOFF.md`](./MOBILE-HANDOFF.md). |
 | Framework | Next.js 16 App Router (`src/app`), React 19, Tailwind 4, shadcn-style components in `src/components`. There is no middleware: each page and route checks auth itself. Read `node_modules/next/dist/docs/` before using Next APIs: this version differs from older docs (see `AGENTS.md`). |
@@ -56,7 +56,7 @@ Journal entry template:
 | Permissions | `src/lib/permissions.ts` (catalog, presets, defaults), custom access roles (`AccessRole`), enforced in every route with `requireSession` / `requirePermission`. Org admins always hold everything. |
 | Plans | `src/lib/plans.ts` (modules + employee cap), `src/lib/subscription.ts`; `route()` in `authz.ts` gates each API path by module. Platform console at `/platform` (`PLATFORM_ADMIN_EMAILS`). |
 | Contract | `openapi/peoplehub.yaml` (keep in step with every route change; `postman spec lint openapi/peoplehub.yaml`), Postman collection in `postman/`. |
-| Jobs | `/api/cron/daily` (Vercel cron, `vercel.json`): escalation, approval reminders, attendance auto-logout / auto-close / missing attendance, idempotency pruning. `/api/cron/shift-reminders` and `/api/cron/attendance-logout` every 5 min from GitHub Actions (`.github/workflows/shift-reminders.yml`, `attendance-auto-logout.yml`). All need `CRON_SECRET`. |
+| Jobs | `/api/cron/daily` (Vercel cron, `vercel.json`): escalation, approval reminders, attendance auto-logout / auto-close / missing attendance, event reminder digest, idempotency pruning. `/api/cron/shift-reminders` and `/api/cron/attendance-logout` every 5 min from GitHub Actions (`.github/workflows/shift-reminders.yml`, `attendance-auto-logout.yml`). All need `CRON_SECRET`. |
 | Tests | Vitest (`npm test`). Unit tests run anywhere; DB tests (`describe.skipIf(!process.env.DATABASE_URL)`) create throwaway orgs. **The local `.env` points at the production database**: run DB tests against a separate database. |
 
 ---
@@ -111,7 +111,7 @@ Journal entry template:
 | D-44 | 2026-12-23 | `jwt({ disableSettingJwtHeader: true })`: sessions never sign a JWT; only OAuth tokens do. | Otherwise every `getSession()` reads and decrypts the signing key, and a changed secret breaks every page. | `src/lib/auth.ts` |
 
 | D-45 | 2026-12-23 | `Organization.slug` has a database default (`gen_random_uuid()::text`). | The release running during a migration doesn't send `slug`; without a default its organization inserts fail until the new release is deployed. | `prisma/schema.prisma`, `prisma/migrations/20261226000000_better_auth` |
-| D-46 | 2026-12-22 | Replace the mixed `/settings` ("Structure & branding") and `/organization-management` admin pages with two focused pages: `/configure-peopleshub` ("Configure PeoplesHub") for app-level settings (Google Calendar, email notifications, email events, AI assistant/MCP) and `/organization-management` ("Organization management") for organization settings (org details, banner, time zone, weekly off, year cycle, departments, designations). Both are gated by plan module `settings`; `/organization-management` needs `org.structure` (HR keeps access) and shows the admin-only org profile form only to ADMIN. `/settings` redirects to `/configure-peopleshub`. | The two pages overlapped and mixed organization settings with PeopleHub app configuration; the plan module and `org.structure` labels still said "Structure & branding". | `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `next.config.ts` |
+| D-46 | 2026-12-22 | Replace the mixed `/settings` ("Structure & branding") and `/organization-management` admin pages with two focused pages: `/configure-peoplehub` ("Configure PeopleHub") for app-level settings (Google Calendar, email notifications, email events, AI assistant/MCP) and `/organization-management` ("Organization management") for organization settings (org details, banner, time zone, weekly off, year cycle, departments, designations). Both are gated by plan module `settings`; `/organization-management` needs `org.structure` (HR keeps access) and shows the admin-only org profile form only to ADMIN. `/settings` redirects to `/configure-peoplehub`. | The two pages overlapped and mixed organization settings with PeopleHub app configuration; the plan module and `org.structure` labels still said "Structure & branding". | `src/app/(app)/configure-peoplehub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `next.config.ts` |
 | D-47 | 2026-12-23 | Platform admins delete an organization permanently: every tenant table in one transaction, then its storage prefix, after the operator retypes its name. User accounts stay. Better Auth's own `disableOrganizationDeletion` stays on. | Deactivating a subscription already covers reversible blocking. Tenant tables have no foreign key to `Organization`, so Better Auth's delete would leave their rows behind; a test compares the list with `schema.prisma`. | `src/lib/platform-organizations.ts`, `src/lib/storage.ts` |
 | D-48 | 2026-12-23 | A platform admin assigns organization admins by email: members are promoted, verified accounts are added directly (no company-domain check), others are invited. Owners and the last admin can't be removed. | An organization whose admin left could not recover by itself. An unverified account doesn't prove who owns the address. | `src/lib/platform-organizations.ts`, `src/lib/invitations.ts` |
 | D-49 | 2026-12-23 | Active plans and organizations with an active subscription cannot be deleted from the platform console; deactivate them first. | An active plan/tenant is still in service; deleting it skips the reversible deactivate step and destroys a working configuration. | `src/app/api/platform/plans/[id]/route.ts`, `src/lib/platform-organizations.ts`, `src/app/platform/platform-console.tsx` |
@@ -134,10 +134,102 @@ Journal entry template:
 | D-65 | 2026-12-28 | _(superseded by D-67)_ **The app download prompt opens once per tab session and only while an APK is published.** It reads `GET /api/mobile/version` and links to that release's `apkUrl`; never shown on iPhone or iPad. | The user wants it each time the web app is opened. The build-time link alone can't tell whether a release exists (it answered 404). Rejected: on every page load (repeats on refresh), "don't show again" (not asked for). Tradeoffs: one more request per session; people who already installed the app still see it, because a browser can't tell. | `src/components/app-download-prompt.tsx`, `src/app/(app)/layout.tsx` |
 | D-66 | 2026-12-29 | _(superseded by D-67)_ **The app download prompt shows only on Android.** Amends D-65, which also showed it on desktop. | The user doesn't want it on laptops, where the APK can't be installed. The sidebar link and dashboard card still offer the download there. Tradeoff: an Android browser in desktop-site mode hides "Android" from the user agent, so it gets no prompt. |
 | D-67 | 2026-12-29 | **The web app has no app download prompt.** Supersedes D-65 and D-66. The sidebar link and dashboard card stay, and `GET /api/mobile/version` stays because the mobile updater reads it. | The user asked to remove the popup. Tradeoff: Android users of the web app find the app only through the sidebar or dashboard. | `src/app/(app)/layout.tsx` |
+| D-68 | 2026-12-30 | **The product is named PeopleHub.** The settings route is `/configure-peoplehub`; a non-permanent redirect maps the old `/configure-peopleshub` path. | The user asked to rename PeoplesHub to PeopleHub everywhere. Tradeoff: the old route stays reachable only through the redirect in `next.config.ts`; the redirect can be removed once no links or bookmarks use the old path. | `next.config.ts`, `src/app/(app)/configure-peoplehub/`, `mobile/app.json`, `mobile/.github/workflows/release-android.yml` |
+| D-69 | 2026-12-30 | **Events combines computed celebrations with stored announcements.** Birthdays (`EmployeeProfile.dateOfBirth`) and work anniversaries (`Employee.joinDate`, completed years > 0) are computed per requested `YYYY-MM` with Feb 29 clamped to Feb 28 in non-leap years; announcements are `Announcement` rows that must carry an `EventTag`. Default tags (`BIRTHDAY`, `ANNIVERSARY`, `GENERAL`) are seeded once per organization via `Organization.eventTagsSeeded` and keep their `systemKey` after a rename; tags can be added, renamed and deleted, but deleting one in use returns 409 `TAG_IN_USE`. Posting and tag management need the new `events.post` permission; reading the page is open to every member and Events is not a plan module. A daily `EVENT_REMINDER` digest goes to every holder of `events.post` (one per recipient per 20 hours). | The owner asked for birthdays, work anniversaries, permission-gated announcements with editable/deletable/addable tags and reminders. Computed celebrations follow profile edits immediately and need no rows; a stable key keeps automatic-event labels tied to renamed defaults, mandatory tags avoid untagged announcements, and guarding in-use tags keeps the rule consistent. Rejected: storing celebration rows (stale on profile edits), gating the module in plans (events are basic company communication), and a hard-coded tag list (the owner asked for editable tags). Tradeoff: deleting every tag makes posting impossible until one is added. | `prisma/schema.prisma`, `prisma/migrations/20261230000000_events`, `src/lib/events.ts`, `src/lib/events-catalog.ts`, `src/lib/jobs/event-reminders.ts`, `src/lib/permissions.ts`, `src/app/api/events/`, `src/app/(app)/events/page.tsx` |
+| D-70 | 2026-12-30 | **The expanded sidebar has no PeopleHub logo row; the mark appears only in the collapsed icon rail.** The logo `SidebarMenuItem` is `hidden group-data-[collapsible=icon]:block`, so the expanded header starts with `OrgSwitcher`. The wordmark is corrected to "PeopleHub" in `Logo` and `LogoSplash`. | User asked to stop the PeopleHub logo staying pinned at the top of the web sidebar and taking extra height. Hiding it while expanded frees the 56px row and the 8px header gap; keeping the mark in the icon rail preserves brand and a home link when labels are hidden. Rejected: scrolling header with content (still occupies space at the top), only shrinking it. Tradeoff: expanded web and mobile drawer sidebars have no logo; auth and loading screens keep it. | `src/components/nav-sidebar.tsx`, `src/components/logo-splash.tsx` |
+| D-71 | 2026-12-30 | **The web Events page is one social-style feed, not grouped cards.** `buildEventFeed()` merges birthdays, work anniversaries and announcements, newest first. Celebrations become posts on the day itself, so upcoming ones are not listed. It loads 3 months at a time, up to 12. Amends the web layout of D-69; the API is unchanged. | The user wants the page to read like social media posts, without groups. Future-dated posts at the top of a newest-first feed would hide current ones. Merging in the client keeps `GET /api/events` as the mobile app uses it. Tradeoffs: no view of upcoming birthdays on the web, and one request per month loaded. Mobile follows the same design. | `src/lib/event-feed.ts`, `src/app/(app)/events/` |
 
 ---
 
 ## 3. Daily journal
+
+### 2026-12-30: Events page is a social-style feed
+
+**Changed**
+- `/events` showed separate Birthdays, Work anniversaries, Announcements and Tags cards with a month switcher → one centred column of posts, newest first, with "Show earlier posts".
+- The announcement form was always open and edits happened in it → a "Share an update with everyone" bar opens the form, and a post is edited in place from its "…" menu. The default tag is now General instead of the first tag (Birthday).
+- Tag management was a card on the page → a "Manage tags" dialog. Delete is disabled for tags in use. `window.confirm` → `useConfirm`.
+
+**Decisions:** D-71
+
+**Key files:** `src/lib/event-feed.ts`, `src/app/(app)/events/{page,feed-post,post-form,tag-dialog}.tsx`, `src/lib/__tests__/event-feed.test.ts`
+
+**Commits:** not committed yet
+
+**Verified:** typecheck and lint clean; 225 tests pass, 148 DB-gated skipped. The page was rendered in headless Chrome with mocked API data (light, dark, 500px wide, empty, form, tag dialog, loading earlier posts). Not checked signed in; posting, editing and deleting were not run against a real API.
+
+**Mobile:** the Events tab in `../mobile` now uses the same feed (`src/lib/event-feed.ts`, `src/hooks/use-event-months.ts`, `src/components/events/`). Typecheck, `expo lint` and `expo export -p android` pass. The screen was rendered in headless Chrome through `react-native-web` with stubbed data: feed, dark mode, posting, editing, tag dialog, earlier posts and missing months offline. Not run on a device.
+
+**Follow-ups:** keep the two `event-feed.ts` copies in step. `listAnnouncements()` returns the latest 50 only, so older announcements never reach the feed.
+
+### 2026-12-30: Fixed Events migration missing Organization.eventTagsSeeded
+
+**Changed**
+- `prisma/migrations/20261230000000_events/migration.sql` seeded default tags and then updated `Organization.eventTagsSeeded` without ever adding the column → added `ALTER TABLE "Organization" ADD COLUMN IF NOT EXISTS "eventTagsSeeded" BOOLEAN NOT NULL DEFAULT false;` before the seed and update.
+- Prisma 7.4+ commits each PostgreSQL statement separately, so a failed run can leave earlier statements applied and record the migration as failed → made the whole migration re-runnable: `CREATE TABLE IF NOT EXISTS`, `CREATE ... INDEX IF NOT EXISTS`, constraint creation guarded by `pg_constraint` checks in a `DO` block, tag seed uses `ON CONFLICT DO NOTHING`, and the flag update only touches unset organizations.
+
+**Decisions:** none (fixes the D-69 migration)
+
+**Key files:** `prisma/migrations/20261230000000_events/migration.sql`
+
+**Commits:** not committed yet
+
+**Verified:** `npx prisma validate` passes; the SQL was first executed in the production recovery below.
+
+**Production recovery (approved by the user):** `migrate deploy` stopped with `P3009` because the first run had failed with `42703` (`eventTagsSeeded` missing), leaving the tables, indexes, foreign keys and 12 tags in place, but no column and RLS off. Ran `npx prisma migrate resolve --rolled-back 20261230000000_events`, then `npx prisma migrate deploy`. Afterwards `prisma migrate status` reports the schema up to date; the column exists and is `true` for all 4 organizations, there are still 12 tags (no duplicates), and RLS is on for `EventTag` and `Announcement`.
+
+**Follow-ups:** commit the corrected migration, whose checksum is now the one recorded in production; don't edit that file again. Deploy the Events code.
+
+### 2026-12-30: Sidebar logo row hidden on expanded web
+
+**Changed**
+- The expanded web sidebar rendered a pinned `h-14` PeopleHub logo row above `OrgSwitcher` → the logo `SidebarMenuItem` is `hidden group-data-[collapsible=icon]:block`, so the expanded header starts with the organization switcher and frees 64px of vertical space. The collapsed icon rail still shows the mark with a `"PeopleHub home"` tooltip.
+- `Logo` and `LogoSplash` still rendered the old `"PeoplesHub"` wordmark after D-68 → both now render `"PeopleHub"`.
+
+**Decisions:** D-70 (new; amends D-68's missed logo renderings)
+
+**Key files:** `src/components/nav-sidebar.tsx`, `src/components/logo-splash.tsx`
+
+**Commits:** not committed yet
+
+**Verified:** `npx tsc --noEmit` clean; `npm run lint` 0 errors (5 pre-existing warnings); no remaining `Peoples` in `src/`. Not clicked through in a browser.
+
+**Follow-ups:** none.
+
+### 2026-12-30: Events (birthdays, work anniversaries, announcements), live work mode and Team placement
+
+**Changed**
+- There was no company Events surface �+' new `/events` page and `GET/POST /api/events`, `PATCH/DELETE /api/events/[id]`, `GET/POST /api/events/tags`, `PATCH/DELETE /api/events/tags/[id]`. `GET /api/events?month=YYYY-MM` returns computed birthdays/anniversaries (active employees; Feb 29 clamped to Feb 28 in non-leap years; anniversary `years > 0`), latest 50 announcements, tags with counts and `canPost` (holder of `events.post`). Posting, editing, deleting announcements and adding/renaming/deleting tags need `events.post`; a tag in use returns 409 `TAG_IN_USE`; duplicate names (case-insensitive) return 409 `DUPLICATE`. All mutations write activity (`events.announcement_created/updated/deleted`, `events.tag_created/updated/deleted`).
+- Schema/migration `20261230000000_events` (**not applied yet**): `EventTag`, `Announcement`, `Organization.eventTagsSeeded`; default tags seeded once (including existing organizations in the migration). RLS enabled. `deleteOrganization()` now deletes announcements and tags before employees (Restrict FKs).
+- Notifications: new type `EVENT_REMINDER` and group `Events` in the catalog; the daily cron sends one digest of today's birthdays/work anniversaries to each holder of `events.post` (20h dedupe), returned as `eventsReminded`.
+- Permissions: new `events.post` (Organization group, not in the default HR/Member presets; admins hold everything).
+- Dashboard Team ordering and manager presence: web `dashboard/page.tsx` and `dashboard/mobile-home.tsx` and mobile Home now merge `GET /api/attendance/reports`' new `manager` field with `members` (deduped) and place Team directly below the punch card. `visibility.ts` is unchanged: only the direct manager is added, never the upward chain.
+- Live work mode: new `useLiveWorkMode()` hook reads `/api/locations` and browser geolocation on mount/visibility change and returns `OFFICE`/`REMOTE`; both web dashboard punch cards prefer it over the saved `today.workMode` and render an Office chip in green. Mobile `PunchCard` shows the live geofence status in green too, and drops the late-check-in and duplicate location lines.
+- Mobile navigation: new Events tab (`(tabs)/events.tsx`) with the same month navigation, celebrations, announcement CRUD and tag manager; the People tab is hidden (`href: null`) while `/people` stays reachable from a new More row; `/events` maps to the new route and `/api/events?month=...` joins the sync warmup keys.
+- Contract: `openapi/peoplehub.yaml` gains the Events tag, schemas (`EventPerson`, `BirthdayEvent`, `AnniversaryEvent`, `EventTag`, `EventAnnouncement`, `EventsMonthResponse`), four paths, `events.post` in the `Permission` enum, `EVENT_REMINDER`/`Events` in email types and `events` in activity categories; spec lint reports no issues.
+
+**Decisions:** D-69 (new)
+
+**Key files:** `prisma/schema.prisma`, `prisma/migrations/20261230000000_events/migration.sql`, `src/lib/events.ts`, `src/lib/events-catalog.ts`, `src/lib/jobs/event-reminders.ts`, `src/lib/jobs/daily.ts`, `src/lib/permissions.ts`, `src/lib/validators.ts`, `src/app/api/events/`, `src/app/(app)/events/page.tsx`, `src/hooks/use-live-work-mode.ts`, `src/app/(app)/dashboard/page.tsx`, `src/app/(app)/dashboard/mobile-home.tsx`, `src/components/nav-sidebar.tsx`, `openapi/peoplehub.yaml`; mobile `src/app/(app)/(tabs)/events.tsx`, `_layout.tsx`, `more.tsx`, `src/components/tab-bar.tsx`, `src/components/punch-card.tsx`, `src/lib/types.ts`, `src/lib/links.ts`, `src/lib/sync/engine.ts`
+
+**Commits:** not committed yet
+
+**Verified:** `npx tsc --noEmit` clean in both apps; `npm run lint` 0 errors in `peoplehub` (5 pre-existing warnings) and `expo lint` clean; `npm test` 219 passed / 148 skipped (41 files passed, 9 skipped; DB-gated), including 4 new unit tests in `src/lib/__tests__/events.test.ts`; `postman spec lint openapi/peoplehub.yaml` reports no issues. Not clicked through in a browser, not run on a device, and no DB-backed Events test was run because local `.env` points at production.
+
+**Follow-ups:** apply migration `20261230000000_events` before deploying; rebuild the mobile app for the new tab and native-independent JS changes; optionally add DB tests for events mutations and reminder dedupe against a throwaway Postgres.
+
+### 2026-12-30: Renamed PeoplesHub to PeopleHub
+
+**Changed**
+- The brand read "PeoplesHub" in the web app, mobile app, docs, Android project, setup guide and release assets → now "PeopleHub" everywhere. The settings route `/configure-peopleshub` moved to `/configure-peoplehub` (`src/app/(app)/configure-peoplehub/`), with a non-permanent redirect from the old path in `next.config.ts`. The setup guide PDF was rebuilt as `setup-guide/PeopleHub-Setup-Guide.pdf`.
+
+**Decisions:** D-68 (new)
+
+**Key files:** `next.config.ts`, `src/app/(app)/configure-peoplehub/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `src/lib/email/settings.ts`, `mobile/app.json`, `mobile/.github/workflows/release-android.yml`, `mobile/src/lib/app-update.ts`, `setup-guide/source/build.py`
+
+**Commits:** not committed yet
+
+**Verified:** no `peopleshub` left in tracked source, config or docs; setup guide PDF rebuilt with ReportLab.
 
 ### 2026-12-29: App download prompt removed
 
@@ -422,14 +514,14 @@ Journal entry template:
 
 **Follow-ups (cutover):** set `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET`; add `<url>/api/auth/callback/google` to the Google OAuth client; configure `EMAIL_PROVIDER` (verification and reset mail need it); back up, `prisma migrate deploy`, `npm run auth:import` then `-- --apply`, deploy, send new links to pending invitees. Not built: organization logo upload and "leave organization" (both came with Clerk's screens).
 
-### 2026-12-22: Split settings into Configure PeoplesHub and Organization management
+### 2026-12-22: Split settings into Configure PeopleHub and Organization management
 
 **Changed**
-- **Removed "Structure & branding" and the mixed Organization management page (user request, main branch only):** deleted `src/app/(app)/settings/page.tsx` and moved its cards into two pages. New `/configure-peopleshub` ("Configure PeoplesHub") holds app-level settings: Google Calendar (`calendar-setting.tsx`), Email notifications (`email-setting.tsx`), Email events (`email-events-setting.tsx`) and AI assistant/MCP (`ai-assistant.tsx`). `/organization-management` ("Organization management") now holds the organization-related settings: `OrgProfileForm` (admin only), `BannerUpload`, `TimeZoneSetting`, `WeekOffSetting`, `YearCycleSetting`, and Departments/Designations `NameList`. Both pages are under the `settings` plan module; `/organization-management` now requires `org.structure` so HR keeps access (previously ADMIN-only) while the org profile form still renders only for ADMIN. Sidebar labels/icons and `LINK_MODULE` updated; `plans.ts` module label is "Configure PeoplesHub"; `org.structure` permission label is "Manage organization settings". A `next.config.ts` redirect sends `/settings` to `/configure-peopleshub`; the test-email link and `docs/MCP.md` point to the new page. (D-46)
+- **Removed "Structure & branding" and the mixed Organization management page (user request, main branch only):** deleted `src/app/(app)/settings/page.tsx` and moved its cards into two pages. New `/configure-peoplehub` ("Configure PeopleHub") holds app-level settings: Google Calendar (`calendar-setting.tsx`), Email notifications (`email-setting.tsx`), Email events (`email-events-setting.tsx`) and AI assistant/MCP (`ai-assistant.tsx`). `/organization-management` ("Organization management") now holds the organization-related settings: `OrgProfileForm` (admin only), `BannerUpload`, `TimeZoneSetting`, `WeekOffSetting`, `YearCycleSetting`, and Departments/Designations `NameList`. Both pages are under the `settings` plan module; `/organization-management` now requires `org.structure` so HR keeps access (previously ADMIN-only) while the org profile form still renders only for ADMIN. Sidebar labels/icons and `LINK_MODULE` updated; `plans.ts` module label is "Configure PeopleHub"; `org.structure` permission label is "Manage organization settings". A `next.config.ts` redirect sends `/settings` to `/configure-peoplehub`; the test-email link and `docs/MCP.md` point to the new page. (D-46)
 
 **Decisions:** D-46 (new)
 
-**Key files:** `src/app/(app)/configure-peopleshub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `src/lib/email/settings.ts`, `next.config.ts`, `docs/MCP.md`
+**Key files:** `src/app/(app)/configure-peoplehub/`, `src/app/(app)/organization-management/`, `src/components/nav-sidebar.tsx`, `src/lib/plans.ts`, `src/lib/permissions.ts`, `src/lib/email/settings.ts`, `next.config.ts`, `docs/MCP.md`
 
 **Commits:** none yet
 
@@ -631,9 +723,21 @@ Generated from `git log` by `scripts/devlog.mjs` (pre-commit hook / `npm run dev
 
 <!-- COMMIT-LEDGER:START (generated by scripts/devlog.mjs; do not edit by hand) -->
 
-_70 commits, last `6d7ff1f` on 2026-12-29._
+_71 commits, last `146e974` on 2026-12-29._
 
 ### 2026-12-29
+
+- **`146e974`** removed popup _(bugholic, 23:22)_
+  <details><summary>6 files</summary>
+
+  - modified: `docs/DEVLOG.md`
+  - modified: `docs/MOBILE-HANDOFF.md`
+  - modified: `docs/PROJECT.md`
+  - modified: `docs/plans/better-auth-cutover.md`
+  - modified: `src/app/(app)/layout.tsx`
+  - deleted: `src/components/app-download-prompt.tsx`
+
+  </details>
 
 - **`6d7ff1f`** fixxed app download popup _(bugholic, 00:16)_
   <details><summary>4 files</summary>

@@ -9,7 +9,7 @@ export default async function ConfigurePeopleHubPage() {
   const session = await requirePagePermission("org.structure");
   return (
     <>
-      <PageHeader title="Configure PeoplesHub" description="App-level settings for this organization: Google Calendar, email notifications, which actions send email, and the AI assistant (MCP) connection." />
+      <PageHeader title="Configure PeopleHub" description="App-level settings for this organization: Google Calendar, email notifications, which actions send email, and the AI assistant (MCP) connection." />
       <CalendarSetting />
       {can(session, "org.email") && (
         <>

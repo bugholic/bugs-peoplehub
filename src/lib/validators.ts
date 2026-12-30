@@ -167,6 +167,26 @@ export const holidaySchema = z.object({
 export const policyCreateSchema = z.object({ title: z.string().trim().min(1).max(150) }).strict();
 export const policyUpdateSchema = z.object({ title: z.string().trim().min(1).max(150).optional() }).strict();
 
+// ---- Events ----
+const eventMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Must be YYYY-MM");
+export const eventsQuery = z.object({ month: eventMonth.optional() });
+export const eventAnnouncementCreateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(150),
+    body: z.string().trim().max(2000).transform((v) => v || null).nullable().optional(),
+    tagId: id,
+  })
+  .strict();
+export const eventAnnouncementUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(150).optional(),
+    body: z.string().trim().max(2000).transform((v) => v || null).nullable().optional(),
+    tagId: id.optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export const eventTagSchema = z.object({ name: z.string().trim().min(1).max(40) }).strict();
+
 export const monthQuery = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Must be YYYY-MM"),
   employeeId: id.optional(),

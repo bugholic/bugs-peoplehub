@@ -1,6 +1,6 @@
 # PeopleHub
 
-Multi-tenant HRMS: employee directory, attendance, leave, holidays, notifications, roles, an activity log for organization admins, platform plans and an MCP server. History and reasoning live in [`DEVLOG.md`](./DEVLOG.md); structure in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+Multi-tenant HRMS: employee directory, attendance, leave, holidays, events (birthdays, work anniversaries, tagged announcements), notifications, roles, an activity log for organization admins, platform plans and an MCP server. History and reasoning live in [`DEVLOG.md`](./DEVLOG.md); structure in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ## Setup
 
@@ -33,6 +33,12 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, notification
 
 ## Changelog
 
+- 2026-12-30: The web Events page is a single social-style feed instead of grouped cards; posts are edited in place and tags are managed in a dialog.
+- 2026-12-30: Applied migration `20261230000000_events` to production after clearing its failed record (`P3009`) with `prisma migrate resolve --rolled-back`.
+- 2026-12-30: Fixed and made the Events migration idempotent (`20261230000000_events`): added `Organization.eventTagsSeeded` before seeding default tags and guarded tables/indexes/constraints/seed rows, so retrying after the Prisma 7.4+ partial-apply failure completes cleanly.
+- 2026-12-30: Web sidebar no longer pins the PeopleHub logo above the organization switcher; the expanded sidebar starts with the organization and the logo mark remains only in the collapsed rail. The logo wordmark and opening splash now read PeopleHub.
+- 2026-12-30: Events page (`/events`, `GET/POST /api/events`, `PATCH/DELETE /api/events/[id]`, tag CRUD under `/api/events/tags`): computed birthdays/work anniversaries, announcements that require a tag (new `events.post` permission), editable default/custom tags with in-use protection, and a daily `EVENT_REMINDER` digest to `events.post` holders. Adds `EventTag`, `Announcement`, `Organization.eventTagsSeeded` (apply migration `20261230000000_events`). Dashboard Team now sits directly under the punch card and includes the direct manager; web punch cards show a green Office chip from live browser geofencing (`useLiveWorkMode`).
+- 2026-12-30: Renamed the brand from PeoplesHub to PeopleHub everywhere. The settings route moved from `/configure-peopleshub` to `/configure-peoplehub`, and `next.config.ts` redirects the old path.
 - 2026-12-29: Removed the app download prompt (`AppDownloadPrompt`). The sidebar link and dashboard card still offer the Android app.
 - 2026-12-29: The app download prompt (`AppDownloadPrompt`) shows only on Android, no longer on laptops.
 - 2026-12-28: Signed-in pages offer the Android app in a dialog once per tab session, while a release is published.

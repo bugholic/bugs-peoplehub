@@ -20,6 +20,7 @@ import { Alert, Avatar, Button } from "@/components/ui";
 import { formatDuration, formatMinutes, formatTime, parseIsoDate } from "@/lib/dates";
 import { WORK_MODE_LABEL, type PunchAction } from "@/lib/punch";
 import { DeskScene } from "@/components/office-scene";
+import { useLiveWorkMode } from "@/hooks/use-live-work-mode";
 import type { MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
 import { PoliciesCard, type Policy } from "./policies-card";
@@ -40,7 +41,7 @@ type MobileToday = {
 type AttendanceSummary = { present: number; absent: number; leave: number; workedMinutes: number };
 type MobileMember = { id: string; name: string; photoUrl: string | null; designation: string | null; status: "IN" | "OUT" | "NOT_IN"; since: string | null };
 type MobileDepartment = { department: { id: string; name: string } | null; members: MobileMember[] } | null;
-type MobileReports = { members: MobileMember[] } | null;
+type MobileReports = { members: MobileMember[]; manager?: MobileMember | null } | null;
 type MobileHoliday = { id: string; date: string; name: string };
 type MobileBalance = { leaveTypeId: string; code: string; name: string; unlimited: boolean; granted: number; available: number };
 
@@ -92,15 +93,29 @@ export function MobileHome({
     : [];
   const hasAttendance = has("attendance");
   const hasLeave = has("leave");
+  const liveWorkMode = useLiveWorkMode(hasAttendance);
 
   const team = (() => {
+    const merge = (...lists: MobileMember[][]) =>
+      lists.flat().filter((member, index, all) => all.findIndex((m) => m.id === member.id) === index);
+    const manager = reports?.manager ? [reports.manager] : [];
     const mine = reports?.members ?? [];
-    if (mine.length > 0) return { members: mine, title: "My team", subtitle: "Your direct reports, right now" };
+    if (mine.length > 0) {
+      return {
+        members: merge(mine, manager),
+        title: "My team",
+        subtitle: manager.length ? "Your direct reports and manager, right now" : "Your direct reports, right now",
+      };
+    }
     const dept = department;
     return {
-      members: dept?.members ?? [],
+      members: merge(dept?.members ?? [], manager),
       title: dept?.department?.name ?? "Your team",
-      subtitle: "Your department, right now",
+      subtitle: manager.length
+        ? dept?.department
+          ? "Your department and manager, right now"
+          : "Your reporting manager, right now"
+        : "Your department, right now",
     };
   })();
 
@@ -119,7 +134,7 @@ export function MobileHome({
         <div className="relative flex h-full flex-col px-4 pb-10 pt-4">
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-[0.14em] text-white/85">
-              {organization?.name ?? "PeoplesHub"}
+              {organization?.name ?? "PeopleHub"}
             </p>
             {employee && (
               <Link href={`/employees/${employee.id}`} aria-label="My profile">
@@ -163,8 +178,30 @@ export function MobileHome({
           </MobileCard>
         ) : (
           <>
-            {hasAttendance && (
-              <PunchCard today={today} shift={me?.shift ?? null} busy={busy} notice={notice} onPunch={onPunch} />
+              {hasAttendance && (
+                <PunchCard
+                  today={today}
+                  shift={me?.shift ?? null}
+                  busy={busy}
+                  notice={notice}
+                  liveWorkMode={liveWorkMode}
+                  onPunch={onPunch}
+                />
+              )}
+
+            {(hasAttendance || hasLeave) && (
+              <>
+                <SectionTitle
+                  action={
+                    <Link href="/org-chart" className="text-xs font-semibold text-accent-foreground">
+                      View all
+                    </Link>
+                  }
+                >
+                  {team.title}
+                </SectionTitle>
+                <TeamCard title={team.title} subtitle={team.subtitle} members={team.members} />
+              </>
             )}
 
             <SectionTitle>Quick actions</SectionTitle>
@@ -184,21 +221,6 @@ export function MobileHome({
                   <StatTile label="Leave" value={String(summary.leave)} icon={<Palmtree size={18} />} tone="brand" />
                   <StatTile label="Worked" value={formatMinutes(summary.workedMinutes)} icon={<Timer size={18} />} tone="amber" />
                 </div>
-              </>
-            )}
-
-            {(hasAttendance || hasLeave) && (
-              <>
-                <SectionTitle
-                  action={
-                    <Link href="/org-chart" className="text-xs font-semibold text-accent-foreground">
-                      View all
-                    </Link>
-                  }
-                >
-                  {team.title}
-                </SectionTitle>
-                <TeamCard title={team.title} subtitle={team.subtitle} members={team.members} />
               </>
             )}
 
@@ -314,15 +336,18 @@ function PunchCard({
   shift,
   busy,
   notice,
+  liveWorkMode,
   onPunch,
 }: {
   today: MobileToday;
   shift: MobileShift | null;
   busy: string | null;
   notice: string | null;
+  liveWorkMode: "OFFICE" | "REMOTE" | null;
   onPunch: (action: PunchAction) => void;
 }) {
   const onTheClock = !!today?.openSince;
+  const workMode = liveWorkMode ?? today?.workMode ?? null;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), onTheClock ? 1_000 : 15_000);
@@ -350,12 +375,18 @@ function PunchCard({
           <Clock size={14} />
           {onTheClock ? "On the clock" : checkedOut ? "Day closed" : "Not checked in"}
         </span>
-        {today?.workMode && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-foreground/10 px-2.5 py-1 text-[11px] font-semibold text-foreground/75">
-            <Pin size={12} />
-            {WORK_MODE_LABEL[today.workMode]}
-          </span>
-        )}
+          {workMode && (
+            <span
+              className={
+                workMode === "OFFICE"
+                  ? "inline-flex items-center gap-1 rounded-full border border-emerald-600/20 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300"
+                  : "inline-flex items-center gap-1 rounded-full bg-foreground/10 px-2.5 py-1 text-[11px] font-semibold text-foreground/75"
+              }
+            >
+              <Pin size={12} />
+              {WORK_MODE_LABEL[workMode]}
+            </span>
+          )}
       </div>
 
       <p className="mt-4 text-xs font-medium text-muted-foreground">{onTheClock ? "Working for" : "Worked today"}</p>

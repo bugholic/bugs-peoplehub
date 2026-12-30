@@ -1,5 +1,12 @@
 # Work log (STAR)
 
+## 2026-12-30: Company Events with computed celebrations and editable tags
+
+- **Situation:** the HRMS had no way to show upcoming birthdays and work anniversaries, no company announcement feed, and the mobile and web home screens could not show the reporting manager in Team or the live office/remote mode before a punch.
+- **Task:** add an Events feature (birthdays, anniversaries, permission-gated tagged announcements, editable/deletable/addable tags, reminder notifications) across server, web and mobile, move Team directly below the punch card including the manager, and show the live work mode; keep the contract in step and do not touch production data.
+- **Action:** added `EventTag`, `Announcement` and `Organization.eventTagsSeeded` with a migration (RLS enabled), pure event computation with Feb 29 clamping, tag seeding and in-use protection, `events.post` permission, activity logging, `EVENT_REMINDER` daily digest, the `/events` web page and API routes, mobile Events tab and navigation changes, live geofence hook and green Office chips, plus OpenAPI schemas/paths, docs and unit tests.
+- **Result:** both apps pass typecheck and lint with 0 errors; `peoplehub` tests pass (219 passed, 148 DB-gated skipped; 41 files passed, 9 skipped) including 4 new event tests; spec lint reports no issues. The migration is not applied and neither the web page nor the mobile screen was clicked through or run on a device.
+
 ## 2026-12-28: Logo redesign and opening animation
 
 - **Situation:** The logo's antennae and side figures made it look like an insect, and the app opened with no brand moment.
@@ -76,3 +83,17 @@
 - **Task:** find out whether Firebase, the app or the server was at fault, and get a real notification onto a phone.
 - **Action:** `adb logcat` showed the app failing on a 500 `ApiError`, after it already had its Expo token, which ruled out Firebase. Vercel runtime errors showed `P2021`: `public.PushDevice` did not exist. The code had been deployed without migration `20261228000000_push_devices`, because the Vercel build runs only `prisma generate && next build`. Confirmed with `prisma migrate status` that it was the only pending migration, then ran `prisma migrate deploy`.
 - **Result:** the phone registered on the next app start with no rebuild or redeploy. One test push got an `ok` ticket and an `ok` receipt from Expo and appeared on the phone.
+
+## 2026-12-30: Recovered the failed Events migration in production
+
+- **Situation:** `prisma migrate deploy` stopped with `P3009` on the production Supabase database: `20261230000000_events` was recorded as failed, blocking all later migrations.
+- **Task:** find what the failed run had left behind and finish the migration without losing data or duplicating the default tags.
+- **Action:** read the error in `_prisma_migrations.logs` (`42703`: `Organization.eventTagsSeeded` did not exist) and compared the live catalog with the migration in a read-only transaction. The tables, indexes, foreign keys and 12 tags were there; the column was missing and RLS was off. The file had already been corrected and made safe to re-run, so ran `migrate resolve --rolled-back` and then `migrate deploy`. Rejected `--applied`, which would have hidden the missing column and RLS.
+- **Result:** `migrate status` reports the schema up to date. The column is `true` for all 4 organizations, there are still 12 tags, and RLS is on for both tables. The Events code was not deployed as part of this.
+
+## 2026-12-30: Events page rebuilt as a social-style feed
+
+- **Situation:** the web Events page split birthdays, anniversaries, announcements and tags into separate cards, and the user wanted it to read like a social media feed.
+- **Task:** show everything as one stream of posts without changing the API, which the mobile app also uses.
+- **Action:** wrote a pure `buildEventFeed()` that merges computed celebrations and stored announcements by day in the viewer's time zone, and holds back older announcements until their months are loaded so new pages don't insert posts higher up. Rebuilt the page around it, with in-place editing and a tag dialog. Left out upcoming celebrations, because future dates would sit above current posts.
+- **Result:** 6 new tests pass, 225 in total, with typecheck and lint clean. Checked in headless Chrome with mocked data only, not signed in or deployed. Upcoming birthdays are no longer visible on the web.

@@ -135,6 +135,7 @@ model Employee {
   balanceAdjustmentsMade LeaveBalanceAdjustment[] @relation("AdjustedBy")
   notifications          Notification[]           @relation("NotificationRecipient")
   notificationsSent      Notification[]           @relation("NotificationActor")
+  announcements          Announcement[]           @relation("AnnouncementAuthor")
   pushDevices            PushDevice[]
   profile                EmployeeProfile?
   attendanceEdits        AttendanceEdit[]         @relation("AttendanceEdited")
@@ -450,6 +451,8 @@ model Organization {
   // Org-wide switch for the optional Google Calendar card on the home screen (src/lib/calendar.ts).
   // Off: nobody is asked and Google is never called; each person's Employee.calendarOptIn is kept for when it's back on.
   calendarEnabled    Boolean      @default(true)
+  // Whether the default event tags (Birthday, Anniversary, General) have been created for this organization.
+  eventTagsSeeded     Boolean      @default(false)
   // First month (1-12) of the company's year cycle (src/lib/year-cycle.ts): 1 = January-December, 4 = April-March.
   // Leave balances, proration, carry-forward and holiday lists follow it; a year N means the cycle that starts in year N.
   yearStartMonth     Int          @default(1)
@@ -595,6 +598,45 @@ model EmailSettings {
   lastError      String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+}
+
+/**
+ * A label for announcements (src/lib/events.ts). Default tags carry a stable `systemKey`
+ * (BIRTHDAY, ANNIVERSARY, GENERAL) so automatic events keep their label after a rename;
+ * admins can add, rename and delete tags. Announcements require one, so deleting a tag
+ * that is still in use is refused.
+ */
+model EventTag {
+  id             String         @id @default(cuid())
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String         @default("")
+  name           String
+  systemKey      String?
+  announcements  Announcement[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, systemKey])
+  @@index([organizationId])
+}
+
+/** A company announcement posted on the Events page. */
+model Announcement {
+  id             String    @id @default(cuid())
+  // Tenant key = Organization.id. Stamped and filtered by the scoped client in src/lib/db.ts.
+  organizationId String    @default("")
+  title          String
+  body           String?
+  tagId          String
+  tag            EventTag  @relation(fields: [tagId], references: [id], onDelete: Restrict)
+  authorId       String
+  author         Employee  @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, tagId])
 }
 
 /**

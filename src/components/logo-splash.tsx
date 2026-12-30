@@ -17,7 +17,7 @@ export function LogoSplash() {
       <div className="logo-splash" aria-hidden>
         <AnimatedLogoMark className="h-32 sm:h-40" />
         <p className="logo-splash-name text-4xl font-bold leading-none tracking-tight sm:text-5xl">
-          Peoples<span className="text-[#0080cc] dark:text-[#3da9f5]">Hub</span>
+          People<span className="text-[#0080cc] dark:text-[#3da9f5]">Hub</span>
         </p>
       </div>
     </>

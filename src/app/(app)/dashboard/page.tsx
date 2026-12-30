@@ -14,6 +14,7 @@ import { ProfileCard, type MeEmployee } from "./profile-card";
 import { CalendarCard, useCalendarFeed } from "./calendar-card";
 import { PoliciesCard, type Policy } from "./policies-card";
 import { MobileHome } from "./mobile-home";
+import { useLiveWorkMode } from "@/hooks/use-live-work-mode";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { LogoLoadingScreen } from "@/components/logo-loader";
 import { DeskScene } from "@/components/office-scene";
@@ -34,7 +35,7 @@ type AttendanceToday = AttendanceDay | null;
 type LeaveBalance = { leaveTypeId: string; code: string; name: string; unlimited: boolean; granted: number; available: number };
 type DepartmentMember = { id: string; name: string; photoUrl: string | null; designation: string | null; status: "IN" | "OUT" | "NOT_IN"; since: string | null };
 type DepartmentStatus = { department: { id: string; name: string } | null; members: DepartmentMember[] };
-type ReportsStatus = { members: DepartmentMember[] };
+type ReportsStatus = { members: DepartmentMember[]; manager?: DepartmentMember | null };
 type Holiday = { id: string; date: string; name: string };
 type LeaveRequest = {
   id: string;
@@ -110,14 +111,13 @@ export default function DashboardPage() {
       const regApprover = can("attendance.approve_team") || can("attendance.approve_all");
       const isHr = can("attendance.remote_approve");
 
-      // Only people with direct reports get this; reports never see their manager's status.
-      const hasReports = (meRes.employee?.directReports ?? 0) > 0;
+      // Direct reports plus the signed-in person's reporting manager, one level each way.
       const [attendance, dept, reportsRes, hol, leaveBalances, leaveReqs, regReqs, remoteReqs, policiesRes] = await Promise.all([
         has("attendance")
           ? apiFetch<{ days: AttendanceDay[]; summary: AttendanceSummary }>(`/api/attendance?month=${month}`)
           : Promise.resolve({ days: [], summary: null }),
         has("attendance") ? apiFetch<DepartmentStatus>("/api/attendance/department", { cache: "no-store" }) : Promise.resolve(null),
-        has("attendance") && hasReports ? apiFetch<ReportsStatus>("/api/attendance/reports", { cache: "no-store" }) : Promise.resolve(null),
+        has("attendance") ? apiFetch<ReportsStatus>("/api/attendance/reports", { cache: "no-store" }) : Promise.resolve(null),
         has("leave") || has("attendance") ? apiFetch<{ items: Holiday[] }>(`/api/holidays?year=${year}`) : Promise.resolve({ items: [] }),
         has("leave") ? apiFetch<{ balances: LeaveBalance[] }>(`/api/leave/balances?year=${year}`) : Promise.resolve(null),
         has("leave") && leaveApprover ? apiFetch<{ items: LeaveRequest[] }>("/api/leave/requests?scope=team&status=PENDING") : Promise.resolve({ items: [] }),
@@ -304,7 +304,9 @@ export default function DashboardPage() {
 
         {(has("leave") || has("attendance")) && <DepartmentCard department={department} canApplyLeave={has("leave")} />}
 
-        {has("attendance") && reports && reports.members.length > 0 && <ReportsCard members={reports.members} />}
+        {has("attendance") && reports && (reports.members.length > 0 || reports.manager) && (
+          <ReportsCard members={reports.members} manager={reports.manager ?? null} />
+        )}
 
         {pendingCount > 0 && (
           <Card className="lg:col-span-3">
@@ -425,6 +427,8 @@ function TodayCard({
   onPunch: (a: PunchAction) => void;
 }) {
   const onTheClock = !!today?.openSince;
+  const liveWorkMode = useLiveWorkMode(true);
+  const workMode = liveWorkMode ?? today?.workMode ?? null;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     // Tick every second only while a session is open (the timer shows seconds); otherwise nothing moves.
@@ -459,10 +463,16 @@ function TodayCard({
           <p className="flex items-center gap-2 text-sm text-white/60">
             <span className={`size-2 rounded-full ${tone.dot}`} />
             {state}
-            {today?.workMode && (
-              <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white/80 ring-1 ring-inset ring-white/15">
+            {workMode && (
+              <span
+                className={
+                  workMode === "OFFICE"
+                    ? "ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-100 ring-1 ring-inset ring-emerald-400/30"
+                    : "ml-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white/80 ring-1 ring-inset ring-white/15"
+                }
+              >
                 <PinIcon size={12} />
-                {WORK_MODE_LABEL[today.workMode]}
+                {WORK_MODE_LABEL[workMode]}
               </span>
             )}
           </p>
@@ -566,12 +576,15 @@ function MemberList({ members }: { members: DepartmentMember[] }) {
   );
 }
 
-function ReportsCard({ members }: { members: DepartmentMember[] }) {
-  const inCount = members.filter((m) => m.status === "IN").length;
+function ReportsCard({ members, manager }: { members: DepartmentMember[]; manager: DepartmentMember | null }) {
+  const team = [...members, ...(manager ? [manager] : [])].filter(
+    (member, index, list) => list.findIndex((m) => m.id === member.id) === index,
+  );
+  const inCount = team.filter((m) => m.status === "IN").length;
   return (
     <Card className="lg:col-span-3">
-      <CardTitle action={<span className="text-xs text-muted-foreground">{inCount} of {members.length} in</span>}>My team</CardTitle>
-      <MemberList members={members} />
+      <CardTitle action={<span className="text-xs text-muted-foreground">{inCount} of {team.length} in</span>}>My team</CardTitle>
+      <MemberList members={team} />
     </Card>
   );
 }

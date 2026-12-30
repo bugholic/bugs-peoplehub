@@ -16,7 +16,10 @@ const nextConfig: NextConfig = {
     },
   },
   async redirects() {
-    return [{ source: "/settings", destination: "/configure-peopleshub", permanent: false }];
+    return [
+      { source: "/settings", destination: "/configure-peoplehub", permanent: false },
+      { source: "/configure-peopleshub", destination: "/configure-peoplehub", permanent: false },
+    ];
   },
 };
 

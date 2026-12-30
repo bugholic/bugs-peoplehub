@@ -1,20 +1,35 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, route } from "@/lib/authz";
-import { presenceOf, presenceSelect } from "@/lib/presence";
+import { presenceOf, presenceSelect, type PresenceRow } from "@/lib/presence";
 
 /**
- * The signed-in person's direct reports (the nodes one level below them in the reporting hierarchy)
- * and their check-in status right now. One-directional: managers see this for their reports, but
- * nothing here exposes a manager's status to the people under them. Same people L1 visibility
- * (src/lib/visibility.ts) already lets a manager see.
+ * The signed-in person's direct reports and their reporting manager, with check-in status
+ * right now. Two-way visibility: managers see their reports and reports see their manager,
+ * one level at a time (the same people L1 visibility already lets them see).
  */
 export const GET = route(async () => {
   const session = await requireSession();
-  const rows = await db.employee.findMany({
-    where: { reportingManagerId: session.employeeId, status: "ACTIVE" },
-    select: presenceSelect,
-    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+  const me = await db.employee.findUnique({
+    where: { id: session.employeeId },
+    select: { reportingManagerId: true },
   });
-  return NextResponse.json({ members: await presenceOf(rows) });
+  const [rows, managerRow] = await Promise.all([
+    db.employee.findMany({
+      where: { reportingManagerId: session.employeeId, status: "ACTIVE" },
+      select: presenceSelect,
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    }),
+    me?.reportingManagerId
+      ? db.employee.findFirst({
+          where: { id: me.reportingManagerId, status: "ACTIVE" },
+          select: presenceSelect,
+        })
+      : Promise.resolve(null),
+  ]);
+  const [members, managerPresence] = await Promise.all([
+    presenceOf(rows),
+    managerRow ? presenceOf([managerRow as PresenceRow]) : Promise.resolve([]),
+  ]);
+  return NextResponse.json({ members, manager: managerPresence[0] ?? null });
 });

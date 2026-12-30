@@ -24,10 +24,11 @@ export const NOTIFICATION_TYPES = [
   "ATTENDANCE_EDITED",
   "SHIFT_STARTING",
   "SHIFT_ENDING",
+  "EVENT_REMINDER",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-export const NOTIFICATION_GROUPS = ["Leave", "Attendance", "Approvals", "Shifts"] as const;
+export const NOTIFICATION_GROUPS = ["Leave", "Attendance", "Approvals", "Shifts", "Events"] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
 
 export type NotificationCatalogEntry = {
@@ -59,4 +60,5 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   { type: "APPROVAL_ASSIGNED", group: "Approvals", label: "Approval assigned or escalated", description: "Sent when a request is routed or escalated to a new approver." },
   { type: "SHIFT_STARTING", group: "Shifts", label: "Shift starting reminder", description: "Sent 30 minutes before the shift starts." },
   { type: "SHIFT_ENDING", group: "Shifts", label: "Shift ending reminder", description: "Sent 30 minutes before the shift ends." },
+  { type: "EVENT_REMINDER", group: "Events", label: "Today's birthdays and work anniversaries", description: "Sent to people who can post announcements, so they can celebrate today's birthdays and work anniversaries." },
 ];

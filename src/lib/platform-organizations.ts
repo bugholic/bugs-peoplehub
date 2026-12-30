@@ -47,6 +47,9 @@ export async function deleteOrganization(organizationId: string): Promise<{ file
     dbUnscoped.attendanceLog.deleteMany({ where }),
     dbUnscoped.pushDevice.deleteMany({ where }),
     dbUnscoped.notification.deleteMany({ where }),
+    // Before EventTag and Employee: both are referenced with ON DELETE RESTRICT.
+    dbUnscoped.announcement.deleteMany({ where }),
+    dbUnscoped.eventTag.deleteMany({ where }),
     dbUnscoped.employeeProfile.deleteMany({ where }),
     dbUnscoped.employee.deleteMany({ where }),
     dbUnscoped.accessRole.deleteMany({ where }),

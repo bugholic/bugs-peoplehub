@@ -53,13 +53,20 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    id: "events",
+    label: "Events",
+    permissions: [
+      { key: "events.post", label: "Post announcements", description: "Publish, edit and delete announcements, and add, rename or delete event tags." },
+    ],
+  },
+  {
     id: "organization",
     label: "Organization",
     permissions: [
       { key: "org.structure", label: "Manage organization settings", description: "Organization settings, branding, time zone, weekly off, year cycle, and departments and designations." },
       { key: "org.members", label: "Manage members", description: "Add existing users to the organization and manage memberships." },
       { key: "org.email", label: "Configure email delivery", description: "Choose how notification emails are sent (Gmail, Resend or any SMTP service) and enter the sender's credentials." },
-      { key: "org.mcp", label: "Connect AI assistants (MCP)", description: "See the MCP connection guide in Configure PeoplesHub and connect Claude, ChatGPT, Cursor or another AI assistant to PeopleHub. The assistant can still only do what the person's other permissions allow." },
+      { key: "org.mcp", label: "Connect AI assistants (MCP)", description: "See the MCP connection guide in Configure PeopleHub and connect Claude, ChatGPT, Cursor or another AI assistant to PeopleHub. The assistant can still only do what the person's other permissions allow." },
       { key: "policies.manage", label: "Manage company policies", description: "Publish and remove the company policies shown to everyone on the dashboard home." },
     ],
   },
@@ -122,6 +129,7 @@ export const ROLE_PRESETS: RolePreset[] = [
       "attendance.report_all",
       "attendance.edit",
       "attendance.manage_shifts",
+      "events.post",
       "org.structure",
     ],
   },

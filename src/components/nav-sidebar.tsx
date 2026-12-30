@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { authClient, signOut } from "@/lib/auth-client";
-import { Building2, CalendarDays, ChevronsUpDown, Clock, History, LayoutDashboard, LogOut, Network, Settings2, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, ChevronsUpDown, Clock, History, LayoutDashboard, LogOut, Network, PartyPopper, Settings2, Shield, Smartphone, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { Session } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
 import type { ModuleKey } from "@/lib/plans";
@@ -34,6 +34,7 @@ type NavLink = { href: string; label: string; icon: LucideIcon };
 
 const LINKS: NavLink[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/events", label: "Events", icon: PartyPopper },
   { href: "/employees", label: "Employees", icon: Users },
   { href: "/org-chart", label: "Organization Chart", icon: Network },
   { href: "/leave", label: "Leave", icon: CalendarDays },
@@ -46,7 +47,7 @@ const LINK_MODULE: Record<string, ModuleKey> = {
   "/org-chart": "org_chart",
   "/leave": "leave",
   "/attendance": "attendance",
-  "/configure-peopleshub": "settings",
+  "/configure-peoplehub": "settings",
   "/organization": "members",
   "/organization-management": "settings",
   "/roles": "roles",
@@ -59,7 +60,7 @@ const ADMIN_LINKS: (NavLink & { perm: Permission | "ADMIN" })[] = [
   { href: "/organization", label: "Members", icon: UserRound, perm: "org.members" },
   { href: "/roles", label: "Roles & permissions", icon: Shield, perm: "ADMIN" },
   { href: "/activity", label: "Activity log", icon: History, perm: "ADMIN" },
-  { href: "/configure-peopleshub", label: "Configure PeoplesHub", icon: Settings2, perm: "org.structure" },
+  { href: "/configure-peoplehub", label: "Configure PeopleHub", icon: Settings2, perm: "org.structure" },
 ];
 
 const ROLE_LABEL = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee" } as const;
@@ -67,7 +68,7 @@ const ROLE_LABEL = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee" } 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
 /**
- * PeopleHub brand: the text-free mark plus a live "PeoplesHub" wordmark that fills the available width.
+ * PeopleHub brand: the text-free mark plus a live "PeopleHub" wordmark that fills the available width.
  * One flat blue: `mark-light` (#0080cc) is for light surfaces, `mark-dark` (#3da9f5) for dark ones.
  * tone="auto" follows the theme (`dark:` variant); tone="on-dark" is for surfaces that are dark in both themes.
  * The wordmark is hidden when `compact` or when the sidebar rail is collapsed (`group-data-[collapsible=icon]`), leaving the mark.
@@ -81,7 +82,7 @@ export function Logo({ className, compact, tone = "auto" }: { className?: string
       <img src="/brand/mark-light.svg" alt="" width={92} height={76} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "hidden" : "dark:hidden")} />
       <img src="/brand/mark-dark.svg" alt="" width={92} height={76} className={cn("h-9 w-auto shrink-0 group-data-[collapsible=icon]:h-6", onDark ? "" : "hidden dark:block")} />
       <span className={cn("min-w-0 flex-1 truncate text-2xl font-bold leading-none tracking-tight", onDark && "text-white", compact ? "hidden" : "group-data-[collapsible=icon]:hidden")}>
-        Peoples<span className={onDark ? "text-[#3da9f5]" : "text-[#0080cc] dark:text-[#3da9f5]"}>Hub</span>
+        People<span className={onDark ? "text-[#3da9f5]" : "text-[#0080cc] dark:text-[#3da9f5]"}>Hub</span>
       </span>
     </div>
   );
@@ -244,10 +245,10 @@ export function AppSidebar({ session }: { session: Session }) {
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild className="h-14">
+          <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
+            <SidebarMenuButton size="lg" asChild tooltip="PeopleHub home" className="h-12 justify-center">
               <Link href="/dashboard" aria-label="PeopleHub home">
-                <Logo />
+                <Logo compact className="justify-center" />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
