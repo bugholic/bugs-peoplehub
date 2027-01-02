@@ -117,7 +117,7 @@ and "Unpaid" for `unlimited`. Update `LeaveBalance` in `lib/types.ts`.
 **Build.** A bell with an unread badge in the tab header, a notifications screen (tap = mark read + navigate, "Mark all read"),
 refresh on app foreground (`AppState`) plus polling while open. 
 
-**Push (F4, 2026-12-28, built).** `POST /api/me/push-devices` `{ token, platform }` on every start; the row ends with the session. Push `data`: `{ notificationId, link }`, same links as above. Android channel `default`.
+**Push (F4, 2026-12-28, built).** `POST /api/me/push-devices` `{ token, platform }` on every start; the row ends with the session. Push `data`: `{ notificationId, link, organizationId }` (the app switches organization on tap; the phone is registered for every organization of the login, 2027-01-02), same links as above. Android channel `default`.
 
 **App updates (2026-12-28, built).** `GET /api/mobile/version` (public) → `{ android: { versionName, versionCode, minVersionCode, apkUrl, sha256, size } | null }`.
 

@@ -10,6 +10,6 @@ export const POST = route(async (req) => {
   const device = pushDeviceSchema.parse(await readJson(req));
   const sessionId = (await getRequestIdentity())?.sessionId;
   if (!sessionId) throw badRequest("Push notifications need a signed-in app session");
-  await registerPushDevice({ organizationId: session.organizationId, employeeId: session.employeeId, sessionId }, device);
+  await registerPushDevice({ userId: session.userId, organizationId: session.organizationId, employeeId: session.employeeId, sessionId }, device);
   return NextResponse.json({ ok: true });
 });

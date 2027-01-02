@@ -19,7 +19,7 @@ const ANDROID_CHANNEL = "default";
 /** FCM / APNs refuse payloads over 4 KB. */
 const MAX_BODY = 500;
 
-type Device = { id: string; employeeId: string; token: string; lastTicketId: string | null; lastSentAt: Date | null };
+type Device = { id: string; organizationId: string; employeeId: string; token: string; lastTicketId: string | null; lastSentAt: Date | null };
 type Ticket = { status: "ok" | "error"; id?: string; message?: string; details?: { error?: string } };
 type PushContent = { title: string; body?: string | null; link?: string | null };
 
@@ -77,7 +77,7 @@ async function send(devices: Device[], notificationIds: Map<string, string>, n: 
           to: d.token,
           title: n.title,
           ...(n.body ? { body: clip(n.body) } : {}),
-          data: { notificationId: notificationIds.get(d.employeeId), link: n.link ?? null },
+          data: { notificationId: notificationIds.get(d.employeeId), link: n.link ?? null, organizationId: d.organizationId },
           sound: "default",
           priority: "high",
           channelId: ANDROID_CHANNEL,
@@ -111,7 +111,7 @@ export async function pushNotifications(created: readonly { id: string; recipien
         employee: { status: "ACTIVE" },
         session: { expiresAt: { gt: new Date() } },
       },
-      select: { id: true, employeeId: true, token: true, lastTicketId: true, lastSentAt: true },
+      select: { id: true, organizationId: true, employeeId: true, token: true, lastTicketId: true, lastSentAt: true },
     });
     if (devices.length === 0) return;
     const ids = new Map(created.map((c) => [c.recipientId, c.id]));
@@ -126,15 +126,30 @@ export async function pushNotifications(created: readonly { id: string; recipien
   }
 }
 
-/** Points a phone at the signed-in employee, whoever it belonged to before. */
+/**
+ * Points a phone at the signed-in person, whoever it belonged to before: one row for each organization they are
+ * a member of and have an employee record in, so all of them can push to it.
+ */
 export async function registerPushDevice(
-  owner: { organizationId: string; employeeId: string; sessionId: string },
+  owner: { userId: string; organizationId: string; employeeId: string; sessionId: string },
   device: { token: string; platform: "android" | "ios" },
 ): Promise<void> {
-  // Unscoped on purpose: the token may still be registered in another organization.
-  await dbUnscoped.pushDevice.upsert({
-    where: { token: device.token },
-    create: { ...owner, ...device },
-    update: { ...owner, platform: device.platform },
+  const { userId, sessionId, organizationId, employeeId } = owner;
+  // Unscoped on purpose: this spans the person's organizations, and the token may belong to someone else's.
+  const memberships = await dbUnscoped.member.findMany({ where: { userId }, select: { organizationId: true } });
+  const elsewhere = await dbUnscoped.employee.findMany({
+    where: { clerkUserId: userId, organizationId: { in: memberships.map((m) => m.organizationId), not: organizationId } },
+    select: { id: true, organizationId: true },
   });
+  const owners = [{ organizationId, employeeId }, ...elsewhere.map((e) => ({ organizationId: e.organizationId, employeeId: e.id }))];
+  await dbUnscoped.$transaction([
+    dbUnscoped.pushDevice.deleteMany({ where: { token: device.token, employeeId: { notIn: owners.map((o) => o.employeeId) } } }),
+    ...owners.map((o) =>
+      dbUnscoped.pushDevice.upsert({
+        where: { token_employeeId: { token: device.token, employeeId: o.employeeId } },
+        create: { ...o, sessionId, ...device },
+        update: { sessionId, platform: device.platform },
+      }),
+    ),
+  ]);
 }

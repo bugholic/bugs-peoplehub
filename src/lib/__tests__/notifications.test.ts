@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const ORG = "org_test_notifications";
 vi.mock("../request-auth", () => ({ getRequestIdentity: async () => ({ organizationId: ORG }) }));
 
-import { db, dbUnscoped } from "../db";
+import { db, dbUnscoped, runAsOrganization } from "../db";
 import { listNotifications, markNotificationsRead, notify, unreadNotificationCount } from "../notifications";
 import { registerPushDevice } from "../push";
 
@@ -75,11 +75,11 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications (T7, against the DB)",
     try {
       const phone = { token: "ExponentPushToken[test-notifications]", platform: "android" as const };
       const send = (to: string) => notify([to], { type: "LEAVE_APPROVED", title: "Push", actorId: actor });
-      await registerPushDevice({ organizationId: ORG, employeeId: a, sessionId: "sess_test_push" }, phone);
+      await registerPushDevice({ userId: USER, organizationId: ORG, employeeId: a, sessionId: "sess_test_push" }, phone);
       await send(a);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      await registerPushDevice({ organizationId: ORG, employeeId: b, sessionId: "sess_test_push" }, phone);
+      await registerPushDevice({ userId: USER, organizationId: ORG, employeeId: b, sessionId: "sess_test_push" }, phone);
       await send(a);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       await send(b);
@@ -91,6 +91,38 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications (T7, against the DB)",
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("pushes to one phone from every organization of the login", async () => {
+    const ORG2 = "org_test_notifications_2";
+    const owner = { userId: USER, organizationId: ORG, sessionId: "sess_test_multi" };
+    const phone = { token: "ExponentPushToken[test-multi-org]", platform: "android" as const };
+    await dbUnscoped.user.deleteMany({ where: { id: USER } });
+    await dbUnscoped.user.create({
+      data: { id: USER, name: "N", email: "push@n.test", sessions: { create: { id: owner.sessionId, token: "tok_test_multi", expiresAt: new Date(Date.now() + 3_600_000) } } },
+    });
+    await dbUnscoped.organization.create({ data: { id: ORG2, name: "Second", slug: ORG2, createdAt: new Date() } });
+    const fetchMock = vi.fn(async () => Response.json({ data: [{ status: "ok", id: "ticket" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await dbUnscoped.member.create({ data: { id: "mem_test_multi", organizationId: ORG2, userId: USER, role: "member", createdAt: new Date() } });
+      const other = await dbUnscoped.employee.create({
+        data: { organizationId: ORG2, empCode: "N2", firstName: "N2", lastName: "T", email: "push@n.test", clerkUserId: USER, joinDate: new Date() },
+      });
+      await registerPushDevice({ ...owner, employeeId: a }, phone);
+      await registerPushDevice({ ...owner, employeeId: a }, phone); // every app start repeats it
+      expect(await dbUnscoped.pushDevice.count({ where: { token: phone.token } })).toBe(2);
+
+      await runAsOrganization(ORG2, () => notify([other.id], { type: "LEAVE_APPROVED", title: "Elsewhere" }));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(JSON.parse(String(init.body))[0].data.organizationId).toBe(ORG2);
+    } finally {
+      vi.unstubAllGlobals();
+      await dbUnscoped.notification.deleteMany({ where: { organizationId: ORG2 } });
+      await dbUnscoped.employee.deleteMany({ where: { organizationId: ORG2 } });
+      await dbUnscoped.organization.deleteMany({ where: { id: ORG2 } });
     }
   });
 });

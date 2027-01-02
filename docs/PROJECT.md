@@ -33,6 +33,7 @@ Multi-tenant HRMS: employee directory, attendance, leave, holidays, events (birt
 
 ## Changelog
 
+- 2027-01-02: A phone gets push notifications from every organization of its login (apply migration `20270102000000_push_device_per_employee` before deploying). New announcements notify everyone except the author (`ANNOUNCEMENT_POSTED`).
 - 2026-12-30: "Combine leave types" is always on the leave form, so one request can mix types (e.g. work from home and casual leave) even when one balance covers the dates. The split is kept when the dates change.
 - 2026-12-30: The web Events page is a single social-style feed instead of grouped cards; posts are edited in place and tags are managed in a dialog.
 - 2026-12-30: Applied migration `20261230000000_events` to production after clearing its failed record (`P3009`) with `prisma migrate resolve --rolled-back`.

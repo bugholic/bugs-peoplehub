@@ -6,7 +6,7 @@ vi.mock("../db", () => ({ db: { pushDevice: { findMany } }, dbUnscoped: { pushDe
 import { pushNotifications } from "../push";
 import { pushDeviceSchema } from "../validators";
 
-const device = (id: string, extra = {}) => ({ id, employeeId: `emp_${id}`, token: `ExponentPushToken[${id}]`, lastTicketId: null, lastSentAt: null, ...extra });
+const device = (id: string, extra = {}) => ({ id, organizationId: "org_1", employeeId: `emp_${id}`, token: `ExponentPushToken[${id}]`, lastTicketId: null, lastSentAt: null, ...extra });
 const created = (...ids: string[]) => ids.map((id) => ({ id: `n_${id}`, recipientId: `emp_${id}` }));
 const answer = (data: unknown) => new Response(JSON.stringify({ data }));
 const fetchMock = vi.fn<typeof fetch>();
@@ -30,7 +30,7 @@ describe("pushNotifications", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const messages = bodyOf(0);
     expect(messages.map((m: { to: string }) => m.to)).toEqual(["ExponentPushToken[a]", "ExponentPushToken[b]"]);
-    expect(messages[1].data).toEqual({ notificationId: "n_b", link: "/leave" });
+    expect(messages[1].data).toEqual({ notificationId: "n_b", link: "/leave", organizationId: "org_1" });
     expect(messages[0].body).toHaveLength(500);
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "a" }, data: expect.objectContaining({ lastTicketId: "t_a" }) }));
   });

@@ -25,7 +25,7 @@
 
 ## Push notifications and app updates
 
-- `notify()` creates the in-app notification, emails it and calls `pushNotifications()` (`src/lib/push.ts`), which posts to Expo's push service after the response. `PushDevice` holds one row per Expo token, tied to the Better Auth `Session` (cascade), so signing out ends the pushes. Dead tokens are removed from tickets at once, and from receipts before the phone's next push.
+- `notify()` creates the in-app notification, emails it and calls `pushNotifications()` (`src/lib/push.ts`), which posts to Expo's push service after the response. `PushDevice` holds one row per Expo token and employee (one per organization of the signed-in login), tied to the Better Auth `Session` (cascade), so signing out ends the pushes. Dead tokens are removed from tickets at once, and from receipts before the phone's next push.
 - `GET /api/mobile/version` (public, `src/lib/mobile-release.ts`) returns the `version.json` published with the APK on GitHub, plus `minVersionCode`.
 
 ## API routes

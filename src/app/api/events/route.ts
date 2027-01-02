@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity";
 import { can, notFound, readJson, requirePermission, requireSession, route } from "@/lib/authz";
 import { db } from "@/lib/db";
+import { notify } from "@/lib/notifications";
 import {
   buildEventMonth,
   currentEventMonth,
@@ -52,6 +53,11 @@ export const POST = route(async (req) => {
     target: { id: created.id, name: body.title },
     summary: `Posted the announcement ${body.title} under ${tag.name}`,
   });
+  const everyone = await db.employee.findMany({ where: { status: "ACTIVE", clerkUserId: { not: null } }, select: { id: true } });
+  await notify(
+    everyone.map((e) => e.id),
+    { type: "ANNOUNCEMENT_POSTED", title: `${tag.name}: ${body.title}`, body: body.body?.slice(0, 300) ?? null, link: "/events", actorId: session.employeeId },
+  );
   const row = await findAnnouncement(created.id);
   if (!row) throw new Error("Announcement missing after create");
   return NextResponse.json(serializeAnnouncement(row), { status: 201 });

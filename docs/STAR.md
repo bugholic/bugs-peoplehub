@@ -104,3 +104,17 @@
 - **Task:** let employees combine types whenever they want, such as work from home and casual leave, without changing the API.
 - **Action:** found that only the form's `!preview.covered` check hid it. Showed the button for any organization with two or more types, stopped the preview effect from clearing the split on date changes, and moved the prefill into a pure `initialParts()`.
 - **Result:** 6 new tests pass, 231 in total, with typecheck and lint clean. Checked in headless Chrome with mocked data only, not signed in or deployed.
+
+## 2027-01-02: Diagnosing "mobile notifications still not working" (no code changed)
+
+- **Situation:** Phone notifications from the Android app were reported as not working, although a test push had been delivered on 2026-12-28.
+- **Task:** Find where the chain breaks (event → `notify()` → `pushNotifications()` → Expo → FCM → phone) without changing production data.
+- **Action:** Checked the released 1.0.13 APK for Firebase config and the messaging service; read `push.ts`, `use-push.tsx` and the `notify()` callers; ran read-only queries on `PushDevice`, `Notification` and `Employee`; listed the `Shift reminders` workflow runs.
+- **Result:** APK has Firebase; three phones are registered with live sessions and have Expo ticket ids. Found: (1) the `*/5` GitHub Actions schedule ran 70 times between 2026-12-16 and 2027-01-01, hours apart, so the 30-minute reminder window is usually missed and no `SHIFT_*` notification exists since 2026-12-28; (2) `POST /api/events` never calls `notify()`; (3) the second account (organization Peoplehub HQ) has no registered phone, so its notifications can't push. FCM delivery is not verified: Expo receipts had expired and no test push was sent.
+
+## 2027-01-02: One phone, several organizations
+
+- **Situation:** `PushDevice.token` was unique, so a login in several organizations only received pushes from the one last opened. Announcements sent no notification.
+- **Task:** Push from all of a person's organizations without showing them another person's notifications, and notify on announcements.
+- **Action:** Made the unique key `(token, employeeId)`; `registerPushDevice()` now replaces the phone's rows in one transaction from `Member` + `Employee.clerkUserId`; added `organizationId` to the push payload and an organization switch on tap in `use-push.tsx`; `POST /api/events` calls `notify()`.
+- **Result:** Migrations apply to an empty local Postgres and 18/18 notification tests pass, including a two-organization case. Not yet applied to production or checked on a phone.

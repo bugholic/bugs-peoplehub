@@ -664,9 +664,10 @@ model Notification {
 }
 
 /**
- * A phone that receives push notifications (src/lib/push.ts). One row per Expo push token: signing in as
- * someone else, or switching organization, on the same phone moves the row. It belongs to the sign-in
- * session, so signing out (or being signed out from another device) stops the pushes.
+ * A phone that receives push notifications (src/lib/push.ts). One row per Expo push token and employee, so a
+ * login that belongs to several organizations hears from all of them; signing in as someone else on the same phone
+ * replaces the rows. They belong to the sign-in session, so signing out (or being signed out from another device)
+ * stops the pushes.
  */
 model PushDevice {
   id             String    @id @default(cuid())
@@ -677,7 +678,7 @@ model PushDevice {
   sessionId      String
   session        Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   // ExponentPushToken[...]
-  token          String    @unique
+  token          String
   // "android" | "ios"
   platform       String
   // Expo's id for the last push, used to read its delivery receipt before the next one.
@@ -686,6 +687,7 @@ model PushDevice {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  @@unique([token, employeeId])
   @@index([organizationId, employeeId])
   @@index([employeeId])
   @@index([sessionId])

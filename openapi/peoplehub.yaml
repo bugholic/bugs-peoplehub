@@ -254,7 +254,7 @@ components:
         id: { type: string }
         type:
           type: string
-          enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, BALANCE_ADJUSTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, LEAVE_REVOKED, SHIFT_STARTING, SHIFT_ENDING]
+          enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, BALANCE_ADJUSTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, LEAVE_REVOKED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER, ANNOUNCEMENT_POSTED]
         title: { type: string }
         body: { type: string, nullable: true }
         link: { type: string, nullable: true, description: "App path to open" }
@@ -575,7 +575,7 @@ components:
       description: One action that can send an email, with whether the organization currently sends it.
       required: [type, group, label, description, enabled]
       properties:
-        type: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER] }
+        type: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER, ANNOUNCEMENT_POSTED] }
         group: { type: string, enum: [Leave, Attendance, Approvals, Shifts, Events] }
         label: { type: string, description: "Human wording shown on Settings -> Email" }
         description: { type: string }
@@ -597,7 +597,7 @@ components:
           maxItems: 20
           uniqueItems: true
           description: Notification types whose email is turned off; empty = every email on.
-          items: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER] }
+          items: { type: string, enum: [LEAVE_SUBMITTED, LEAVE_APPROVED, LEAVE_REJECTED, LEAVE_CANCELLED, LEAVE_REVOKED, BALANCE_ADJUSTED, REGULARIZATION_SUBMITTED, REGULARIZATION_APPROVED, REGULARIZATION_REJECTED, REMOTE_SUBMITTED, REMOTE_APPROVED, REMOTE_REJECTED, APPROVALS_PENDING, APPROVAL_ASSIGNED, ATTENDANCE_AUTO_CLOSED, ATTENDANCE_AUTO_LOGGED_OUT, ATTENDANCE_MISSING, ATTENDANCE_EDITED, SHIFT_STARTING, SHIFT_ENDING, EVENT_REMINDER, ANNOUNCEMENT_POSTED] }
     OfficeLocation:
       type: object
       properties:
@@ -1097,7 +1097,7 @@ paths:
     post:
       tags: [Notifications]
       summary: Register this phone for push notifications
-      description: "Called by the mobile app on every start. A token has one owner: registering it again moves it to the signed-in employee and organization. The registration ends with the sign-in session."
+      description: "Called by the mobile app on every start. A token has one owner: registering it again moves it to the signed-in person, in every organization they belong to and have an employee record in. The registration ends with the sign-in session."
       requestBody:
         required: true
         content:

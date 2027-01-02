@@ -139,10 +139,26 @@ Journal entry template:
 | D-70 | 2026-12-30 | **The expanded sidebar has no PeopleHub logo row; the mark appears only in the collapsed icon rail.** The logo `SidebarMenuItem` is `hidden group-data-[collapsible=icon]:block`, so the expanded header starts with `OrgSwitcher`. The wordmark is corrected to "PeopleHub" in `Logo` and `LogoSplash`. | User asked to stop the PeopleHub logo staying pinned at the top of the web sidebar and taking extra height. Hiding it while expanded frees the 56px row and the 8px header gap; keeping the mark in the icon rail preserves brand and a home link when labels are hidden. Rejected: scrolling header with content (still occupies space at the top), only shrinking it. Tradeoff: expanded web and mobile drawer sidebars have no logo; auth and loading screens keep it. | `src/components/nav-sidebar.tsx`, `src/components/logo-splash.tsx` |
 | D-71 | 2026-12-30 | **The web Events page is one social-style feed, not grouped cards.** `buildEventFeed()` merges birthdays, work anniversaries and announcements, newest first. Celebrations become posts on the day itself, so upcoming ones are not listed. It loads 3 months at a time, up to 12. Amends the web layout of D-69; the API is unchanged. | The user wants the page to read like social media posts, without groups. Future-dated posts at the top of a newest-first feed would hide current ones. Merging in the client keeps `GET /api/events` as the mobile app uses it. Tradeoffs: no view of upcoming birthdays on the web, and one request per month loaded. Mobile follows the same design. | `src/lib/event-feed.ts`, `src/app/(app)/events/` |
 | D-72 | 2026-12-30 | **Combining leave types is a mode the employee can always choose, not only a fix for a short balance.** "Combine leave types" shows whenever the organization has two or more active types; opening it hides the Leave type and Duration fields, and the rows survive date changes. | Users want to mix types (e.g. a Work From Home type and casual leave) even when one type covers the dates. The API already took any valid split, so only the form changed. Tradeoffs: after a date change the employee corrects the day counts, because re-splitting would overwrite what they typed; the API limits stay (each type once, whole days, 2 to 5 types). | `src/lib/leave-parts.ts`, `src/app/(app)/leave/page.tsx` |
+| D-74 | 2027-01-02 | **A phone has one `PushDevice` row per employee of the signed-in login** (unique `(token, employeeId)`, was `token`); the push `data` carries `organizationId` and the app switches to it on tap. | One login in several organizations only heard from the active one. Two different logins at once would need multi-account sessions in the app, not built. | `src/lib/push.ts`, `prisma/migrations/20270102000000_push_device_per_employee` |
 
 ---
 
 ## 3. Daily journal
+
+### 2027-01-02: Push from every organization of a login; announcements notify
+
+**Changed**
+- `PushDevice.token` was unique, so switching organization moved the phone → `registerPushDevice()` writes one row per organization the login is a member of and has a linked employee in.
+- `POST /api/events` only logged activity → it also calls `notify()` with the new type `ANNOUNCEMENT_POSTED` for every active, joined employee except the author (in-app, push, and email unless turned off).
+- Mobile: tapping a push from another organization switches to it before opening the screen.
+
+**Decisions:** D-74
+
+**Commits:** not committed yet
+
+**Verified:** `tsc` clean (web and mobile); migrations applied to an empty local Postgres; `push`, `notification-catalog`, `notifications` and `notification-events` tests 18/18. Not tested: delivery to a real phone, the org switch on a device.
+
+**Follow-ups:** apply `20270102000000_push_device_per_employee` to Supabase **before** deploying (the new upsert needs the composite index); publish the app change with the `ota` tag; shift reminders still depend on the irregular GitHub Actions schedule.
 
 ### 2026-12-30: "Combine leave types" is always available
 
